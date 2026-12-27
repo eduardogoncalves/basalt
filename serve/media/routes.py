@@ -82,7 +82,7 @@ def media_handler(handler, router, serves):
         def _image_job(self, job: Job, data: bool = True) -> dict:
             out = {"id": job.id, "object": "image.generation", "model": job.model, "status": job.status,
                    "progress": job.progress, "created_at": job.created, "completed_at": job.finished,
-                   "error": job.error_body()}
+                   "error": job.error_body(), **job.where()}
             return {**out, "data": self._image_data(job)} if data and job.images else out
 
         def _find(self, kind: str, job_id: str) -> tuple[object, Job] | None:

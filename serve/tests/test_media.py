@@ -5,6 +5,7 @@ import base64
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -16,6 +17,7 @@ from serve.media import jobs as media_jobs
 from serve.media.config import MediaModel, media_config, missing_files, split_args
 from serve.media.fields import generation, sampler, scheduler, sigmas
 from serve.media.jobs import MediaService
+from serve.media.mp4 import ConvertError, Mp4, source_format
 from serve.media.multipart import parse_form
 from serve.media.router import MediaRouter
 from serve.media.store import MediaStore
@@ -49,7 +51,7 @@ class MediaBase(Base):
         exe.write_text(f"#!{sys.executable} -I\n" + Path(fake_sd_server.__file__).read_text())
         exe.chmod(0o755)
         self.store = MediaStore(str(self.folder / "media"))
-        self.media = {n: MediaService(MediaModel(n, ["--only", modes], gpu=0, idle_unload=self.IDLE), str(exe), self.store)
+        self.media = {n: MediaService(MediaModel(n, ["--only", modes], gpu=0, idle_unload=self.IDLE), str(exe), self.store, Mp4(str(self.folder / "ffmpeg")))
                       for n, modes in self.ONLY.items()}
         for name, patch in (("POLL_S", 0.02),):
             p = mock.patch.object(media_jobs, name, patch)
@@ -211,6 +213,36 @@ class Videos(MediaBase):
         self.assertEqual(self.ask("GET", content)[0], 404)
         self.assertEqual(list(self.store.folder.iterdir()), [])
 
+    def ffmpeg(self, encoders="libx264", code=0):
+        """A stand-in FFmpeg: it lists `encoders`, and writes its input's last bytes as the MP4."""
+        exe = self.folder / "ffmpeg"
+        exe.write_text(f"#!{sys.executable} -I\nimport sys\nif sys.argv[-1] == '-encoders':\n    print({encoders!r})\n    sys.exit()\n"
+                       f"open(sys.argv[-1], 'wb').write(b'mp4 ' + open(sys.argv[sys.argv.index('-i') + 1], 'rb').read()[-4:])\n"
+                       f"print('no space')\nsys.exit({code})\n")
+        exe.chmod(0o755)
+
+    def test_an_mp4_is_made_of_the_uncompressed_video(self):
+        self.ffmpeg()
+        for fields in ({}, {"output_format": "mp4"}):
+            video = self.finished(self.video(**fields))
+            self.assertEqual((video["status"], "stage" in video, video["file"][-4:]), ("completed", False, ".mp4"))
+            status, data, headers = self.ask("GET", f"/v1/videos/{video['id']}/content")
+            self.assertEqual((status, data, headers["Content-Type"]), (200, b"mp4 \xfc\xfd\xfe\xff", "video/mp4"))
+        self.finished(self.video(output_format="webm"))
+        self.finished(self.video(size="1920x1088", frames=362))
+        self.assertEqual([n["output_format"] for n in self.seen("vid_gen")], ["avi_raw", "avi_raw", "webm", "webm"])
+        self.assertEqual({p.suffix for p in self.store.folder.iterdir()}, {".mp4", ".webm", ".meta"})
+
+    def test_a_video_is_kept_when_ffmpeg_fails(self):
+        self.ffmpeg(code=1)
+        video = self.finished(self.video(output_format="mp4"))
+        self.assertEqual((video["status"], video["file"][-4:]), ("completed", ".avi"))
+        self.ffmpeg(encoders="mpeg4")
+        self.media["clips"].mp4.checked = None
+        status, reply, _ = self.ask("POST", "/v1/videos", {"model": "clips", "prompt": "a", "output_format": "mp4"})
+        self.assertEqual((status, "no libx264" in reply["error"]["message"]), (400, True))
+        self.assertEqual(self.finished(self.video())["file"][-5:], ".webm")
+
     def test_a_video_whose_result_is_inline(self):
         video = self.finished(self.video(prompt="inline", frames=48, fps=16, size="320x320"))
         self.assertEqual((video["status"], video["seconds"], video["size"]), ("completed", "3", "320x320"))
@@ -321,13 +353,24 @@ class Turns(MediaBase):
         self.assertEqual(state["live"]["queued"], 2)
         run = {m["model"]: m for m in state["live"]["models"]}["clips"]
         self.assertEqual((run["state"], run["elapsed_s"] >= 0), ("generating", True))
-        self.wait_until(lambda: self.state()["live"]["media"]["step"])       # the page's map is the generation's
+        self.wait_until(lambda: self.state()["live"]["media"]["stage"])      # the page's map is the generation's
         self.assertEqual({k: self.state()["live"]["media"][k] for k in ("model", "kind")}, {"model": "clips", "kind": "video"})
         self.assertEqual(sorted(r["state"] for r in self.requests()), ["generating", "queued", "queued"])
         for video in (behind, running):
             self.ask("DELETE", f"/v1/videos/{video['id']}")
         self.wait_until(lambda: self.state()["live"]["queued"] == 0)
         self.assertEqual({r["finish"] for r in self.state()["loaded_requests"] if r["model"] == "clips"}, {"cancelled"})
+
+    def test_the_stage_of_a_running_video(self):
+        video = self.video(prompt="hold")
+        path = f"/v1/videos/{video['id']}"
+        self.wait_until(lambda: self.ask("GET", path)[1].get("stage") == "vae_decode")
+        got = self.ask("GET", path)[1]
+        self.assertEqual((got["progress"], "step" in got), (90, False))
+        self.assertEqual(self.state()["live"]["media"]["stage"], "vae_decode")
+        self.wait_until(lambda: self.ask("GET", f"/api/monitor?id={self.requests()[0]['id']}")[1]["output"].endswith("% vae_decode"))
+        (self.folder / "release").touch()
+        self.assertNotIn("stage", self.finished(video))
 
     def test_the_block_decides_for_a_request_that_does_not_say(self):
         self.router.response_format, self.router.later = "url", True
@@ -340,7 +383,7 @@ class Turns(MediaBase):
         self.assertEqual((status, list(reply["data"][0])), (200, ["b64_json"]))
 
     def test_what_cannot_run_is_refused_before_it_is_queued(self):
-        wrong = (({"output_format": "mp4"}, "webm, webp, avi"), ({"extra_body": {"output_format": "gif"}}, "'gif'"),
+        wrong = (({"output_format": "mp4"}, "ffmpeg did not start"), ({"extra_body": {"output_format": "gif"}}, "'gif'"),
                  ({"steps": 0}, "steps: 1 or more"), ({"strength": 2}, "strength: from 0 to 1"), ({"cfg_scale": -1}, "cfg_scale"))
         for load in (False, True):
             if load:
@@ -456,6 +499,26 @@ class Config(unittest.TestCase):
                 self.read(*models, **section)
             self.assertIn(said, str(e.exception))
         self.assertEqual(split_args("a 'b c'"), ["a", "b c"])
+
+
+class RealFfmpeg(unittest.TestCase):
+    @unittest.skipIf(Mp4().problem(), "no FFmpeg with libx264")
+    def test_a_file_players_take(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder, "a.avi")
+            subprocess.run([Mp4().exe(), "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=s=65x49:r=24:d=1", "-f", "lavfi", "-i", "sine=d=1",
+                            "-c:v", "rawvideo", "-pix_fmt", "bgr24", "-c:a", "pcm_f32le", str(source)], check=True, stdin=subprocess.DEVNULL)
+            data = Mp4().convert(source.read_bytes(), "avi", Path(folder, "media"))
+            self.assertEqual((data[4:8], data.find(b"moov") < data.find(b"mdat"), b"avc1" in data, b"mp4a" in data), (b"ftyp", True, True, True))
+            with self.assertRaises(ConvertError):
+                Mp4().convert(b"not a video", "avi", Path(folder, "media"))
+            self.assertEqual(list(Path(folder, "media").iterdir()), [])
+
+    def test_what_an_mp4_is_made_of(self):
+        every = ["webm", "webp", "avi", "avi_raw"]
+        self.assertEqual([source_format(every, 864, 480, 124), source_format(every, 1920, 1088, 362), source_format(every, 0, 0, 56),
+                          source_format(["avi", "avi_raw"], 0, 0, 0), source_format(["webp"], 1, 1, 1)],
+                         ["avi_raw", "webm", "webm", "avi", None])
 
 
 class Fields(unittest.TestCase):

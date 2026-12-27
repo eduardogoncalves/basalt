@@ -29,11 +29,11 @@ class MediaMonitor(Monitor):
         self.trace.record = None
         return record
 
-    def note(self, record: dict, progress: int) -> None:
-        """The generation runs, `progress` percent done."""
+    def note(self, record: dict, text: str) -> None:
+        """The generation runs; `text` says how far it is."""
         with self.lock:
             record["state"] = "generating"
-            self._bufs(record)["output"].reset(f"{progress}%")
+            self._bufs(record)["output"].reset(text)
 
     def close(self, record: dict, code: int, reply: dict, text: str = "") -> None:
         """The job ended: the status and the reply its client gets, and `text`, where the results are."""

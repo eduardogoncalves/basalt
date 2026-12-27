@@ -30,6 +30,7 @@ MEDIA = {
     "type": "object", "required": ["models"], "additionalProperties": False,
     "properties": {
         "sd-server": {"type": "string", "description": "The sd-server executable; beside the engine binary when left out."},
+        "ffmpeg": {"type": "string", "description": "The ffmpeg executable that writes MP4 files; beside the engine binary or on the PATH when left out."},
         "dir": {"type": "string", "description": "The folder of finished videos and linked images (media)."},
         "base-url": {"type": "string", "description": "The base of the links to files; the address of the request when left out."},
         "ttl": {**SECONDS, "description": "Seconds a file is kept; 0 keeps it."},

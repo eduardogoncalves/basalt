@@ -30,7 +30,7 @@ def media_schemas() -> dict:
         "sigmas": {"oneOf": [{"type": "array", "items": NUMBER, "minItems": 2}, TEXT],
                    "description": "numbers, or a preset's name"},
         "lora": {"type": "array", "items": lora},
-        "output_format": TEXT,
+        "output_format": {**TEXT, "description": "images: png, jpeg, webp; videos: mp4 (with FFmpeg), webm, webp, avi"},
         "extra_body": {"type": "object", "description": "fields of sd-server's native API, laid over the request"}}
     picture = {"description": "base64, a data URL, or an object with `image_url`; a file in a form",
                "oneOf": [TEXT, {"type": "object"}]}
@@ -40,7 +40,9 @@ def media_schemas() -> dict:
              "async": {"type": "boolean", "description": "answer 202 with a job to poll at /v1/images/{id}; left out: the config's `async`, else false"}}
     state = {"id": TEXT, "model": TEXT, "status": {"type": "string", "enum": ["queued", "in_progress", "completed", "failed"]},
              "progress": WHOLE, "created_at": WHOLE, "completed_at": {"type": ["integer", "null"]},
-             "error": {"type": ["object", "null"]}}
+             "error": {"type": ["object", "null"]},
+             "stage": {**TEXT, "description": "while it runs: preparing, conditioning, sampling, vae_decode, converting, ..."},
+             "step": {**WHOLE, "description": "while sampling: the steps done"}, "steps": WHOLE}
     data = {"type": "array", "items": _object({"b64_json": TEXT, "url": TEXT})}
     return {
         "ImageRequest": _object(image, ("prompt",), "Sampling fields left out are the model's own defaults."),

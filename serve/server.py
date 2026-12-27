@@ -684,7 +684,7 @@ def main() -> int:
     shared.config_editor = ConfigEditor(a.config, sys.argv[1:], engine_bin, lambda: [(s.name, s.file) for s in registry.slots],
                                         cards=list if a.mock_engine else machine_cards)
     shared.config_text = ConfigText(shared.config_editor)
-    router = router_of(media, shared=shared, registry=registry, max_loaded=a.max_loaded_models, max_queue=a.max_queue,
+    router = router_of(media, engine_bin, shared=shared, registry=registry, max_loaded=a.max_loaded_models, max_queue=a.max_queue,
                        queue_timeout=a.queue_timeout, pool_spread=a.pool_spread)
     httpd = serve(router, host=a.host, port=a.port, web_host=web_host, web_port=a.web_port, sock=listen)
     page_host, page_port = (web_host, a.web_port) if split else (a.host, a.port)

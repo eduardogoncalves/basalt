@@ -14,6 +14,7 @@ from serve.engine.errors import EngineDied, EngineStuck, GpuBusy, QueueFull, Ser
 from serve.media.config import MediaModel
 from serve.media.fields import Generation
 from serve.media.monitor import MediaMonitor
+from serve.media.mp4 import ConvertError, Mp4, source_format
 from serve.media.process import CAPABILITIES, SdServer
 from serve.media.store import MediaStore
 from serve.service_core import REQUESTS_SHOWN
@@ -24,7 +25,9 @@ QUEUED, RUNNING, COMPLETED, FAILED = "queued", "in_progress", "completed", "fail
 MODES = {"image": "img_gen", "video": "vid_gen"}
 # what sd-server writes, until its first load says which of them it was built with
 FORMATS = {"image": ("png", "jpeg", "webp"), "video": ("webm", "webp", "avi", "avi_raw")}
-VIDEO_FORMATS = ("mp4", "webm")         # what browsers play, taken before whatever else sd-server offers
+VIDEO_FORMATS = ("mp4", "webm")         # what browsers play, taken before whatever else there is
+SAMPLING = "sampling"                   # the stage that counts its steps
+AFTER_SAMPLING = ("vae_decode", "audio_decode", "encoding")
 SAMPLING_SPAN = (5, 90)                 # the share of a job's progress its sampling steps cover
 
 
@@ -47,22 +50,29 @@ class Job:
         self.record: dict | None = None                 # its entry on the Requests page
         self.started: float | None = None               # when its generation began
         self.status, self.progress = QUEUED, 0
+        self.stage: str | None = None                   # sd-server's name for what it does now, or "converting"
         self.step = self.steps = None                   # the sampling's, once it began
         self.created, self.finished = int(time.time()), None
         self.error: JobRefused | None = None
         self.images: list[dict] = []                    # {"b64_json": ...}, or {"file": name} with `links`
         self.output_format: str | None = None
         self.file: str | None = None                    # a video's file in the store
+        self.convert = False                            # sd-server's file is made an MP4
         self.size, self.seconds = ask.size, ask.seconds
         self.cancelled = threading.Event()
         self.done = threading.Event()
 
     def end(self, error: JobRefused | None = None) -> None:
-        self.error, self.finished = error, int(time.time())
+        self.error, self.finished, self.stage = error, int(time.time()), None
         self.status = FAILED if error else COMPLETED
         if not error:
             self.progress = 100
         self.done.set()
+
+    def where(self) -> dict:
+        """What the generation is at, while it runs."""
+        steps = {"step": self.step, "steps": self.steps} if self.stage == SAMPLING and self.steps else {}
+        return {"stage": self.stage, **steps} if self.stage else {}
 
     def error_body(self) -> dict | None:
         return {"code": self.error.code, "message": str(self.error)} if self.error else None
@@ -89,7 +99,7 @@ class Job:
         out = {"id": self.id, "object": "video", "model": self.model, "status": self.status, "progress": self.progress,
                "created_at": self.created, "completed_at": self.finished, "expires_at": None, "size": self.size,
                "seconds": f"{self.seconds:g}" if self.seconds else None, "prompt": self.ask.prompt,
-               "error": self.error_body()}
+               "error": self.error_body(), **self.where()}
         return {**out, "file": self.file} if self.file else out
 
 
@@ -99,8 +109,8 @@ class MediaService:
     external_sleep = False                              # POST /sleep holds the card
     loading, load_kind = False, "weights"
 
-    def __init__(self, spec: MediaModel, exe: str, store: MediaStore):
-        self.model, self.store = spec.name, store
+    def __init__(self, spec: MediaModel, exe: str, store: MediaStore, mp4: Mp4 | None = None):
+        self.model, self.store, self.mp4 = spec.name, store, mp4 or Mp4()
         self.engine = SdServer(spec.name, exe, spec.args, spec.gpu)
         self.gpu_index, self.gpu_indices = spec.gpu, [spec.gpu]
         self.idle_unload, self.makes = spec.idle_unload, spec.makes
@@ -168,7 +178,7 @@ class MediaService:
     def generation(self) -> dict | None:
         """The generation that runs, for the console's map; None without one."""
         job = self.running
-        return job and {"model": self.model, "kind": job.ask.kind, "progress": job.progress, "step": job.step, "steps": job.steps}
+        return job and {"model": self.model, "kind": job.ask.kind, "progress": job.progress, **job.where()}
 
     def waiting(self) -> list[dict]:
         """The console's queue rows of the jobs whose generation has not begun."""
@@ -221,7 +231,12 @@ class MediaService:
     def _check_ask(self, ask: Generation) -> None:
         """Refuse at once what sd-server would refuse when the job's turn comes, as far as it can be known by now."""
         asked = ask.native.get("output_format")
-        offered = ((self.facts or {}).get("output_formats_by_mode") or {}).get(MODES[ask.kind]) or FORMATS[ask.kind]
+        offered = self._formats(ask.kind)
+        if asked == "mp4" and asked not in offered and ask.kind == "video" and source_format(offered, 1, 1, 1):
+            problem = self.mp4.problem()
+            if problem:
+                raise ValueError(f"output_format: no 'mp4' here: {problem}. Without it: {', '.join(offered)}")
+            asked = None
         if asked is not None and asked not in offered:
             raise ValueError(f"output_format: {asked!r} is not a format of {ask.kind}s here, expected one of: {', '.join(offered)}")
         if self.loaded():                               # else the folder is read again by the load, with files added since
@@ -230,6 +245,10 @@ class MediaService:
                     self._lora_path(entry["path"], (self.facts or {}).get("loras") or [])
                 except JobRefused as e:
                     raise ValueError(str(e)) from None
+
+    def _formats(self, kind: str) -> list[str]:
+        """What sd-server writes of that kind."""
+        return list(((self.facts or {}).get("output_formats_by_mode") or {}).get(MODES[kind]) or FORMATS[kind])
 
     def job(self, job_id: str) -> Job | None:
         with self.cv:
@@ -342,14 +361,20 @@ class MediaService:
                             for entry in ask.lora]
         if ask.kind == "video":
             defaults = (facts.get("defaults_by_mode") or {}).get(mode) or {}
-            offered = (facts.get("output_formats_by_mode") or {}).get(mode) or []
-            if "output_format" not in body and offered:
-                body["output_format"] = next((f for f in VIDEO_FORMATS if f in offered), offered[0])
             fps = body.get("fps") or defaults.get("fps")
             if ask.seconds and fps:
                 body["video_frames"] = max(1, round(ask.seconds * fps))
             if not job.size and (defaults.get("width") or 0) > 0 and (defaults.get("height") or 0) > 0:
                 job.size = f"{defaults['width']}x{defaults['height']}"
+            offered = self._formats("video")
+            width, height = (int(x) for x in (job.size or "0x0").split("x"))
+            source = source_format(offered, width, height, int(body.get("video_frames") or defaults.get("video_frames") or 0))
+            if "output_format" not in body:
+                ours = ["mp4"] if source and not self.mp4.problem() else []
+                body["output_format"] = next((f for f in VIDEO_FORMATS if f in offered + ours), offered[0])
+            job.convert = body["output_format"] == "mp4" and "mp4" not in offered
+            if job.convert:
+                body["output_format"] = source
         return body
 
     @staticmethod
@@ -397,14 +422,19 @@ class MediaService:
 
     def _show(self, job: Job) -> None:
         if job.record is not None:
-            self.monitor.note(job.record, job.progress)
+            at = job.where()
+            step = f" {at['step']}/{at['steps']}" if "step" in at else ""
+            self.monitor.note(job.record, f"{job.progress}%" + (f" {at['stage']}{step}" if at else ""))
 
     def _note_progress(self, job: Job, progress: dict) -> None:
-        if progress.get("stage") == "sampling" and progress.get("total"):
+        job.stage = str(progress.get("stage") or "") or None
+        if job.stage == SAMPLING and progress.get("total"):
             low, high = SAMPLING_SPAN
             job.step, job.steps = progress.get("completed") or 0, progress["total"]
             job.progress = max(job.progress, low + int((high - low) * (progress.get("completed") or 0) / progress["total"]))
-            self._show(job)
+        elif job.stage in AFTER_SAMPLING and job.steps:         # its last step can end between two looks
+            job.progress = max(job.progress, SAMPLING_SPAN[1])
+        self._show(job)
 
     def _collect(self, job: Job, path: str, result: dict) -> None:
         job.output_format = result.get("output_format")
@@ -424,6 +454,15 @@ class MediaService:
         if fps and frames:
             job.seconds = round(frames / fps, 2)
         extension = str(job.output_format or "webm").removesuffix("_raw")
+        if job.convert:
+            job.stage = "converting"
+            self._show(job)
+            try:
+                data, extension = self.mp4.convert(data, extension, self.store.folder), "mp4"
+                job.output_format = extension
+            except ConvertError as e:                   # the minutes it took are not thrown away: the file stays as it came
+                print(f"[server] {self.model}: no MP4, kept as {extension}: {e}", flush=True)
+            job.stage = None
         # the stored object is the finished one, as the API gives it once the job is forgotten
         whole = {**job.video(), "status": COMPLETED, "progress": 100, "completed_at": int(time.time())}
         job.file = self.store.save_video(data, extension, job.stem, whole)

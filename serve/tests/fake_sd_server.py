@@ -30,6 +30,7 @@ def run(job):
     for step in range(steps):
         job["progress"] = {"stage": "sampling", "completed": step, "total": steps}
         time.sleep(0.02)
+    job["progress"] = {"stage": "vae_decode"}
     while "hold" in prompt and not (HERE / "release").exists():
         if job["cancel"]:
             job.update(status="cancelled", error={"code": "cancelled", "message": "stopped"})
@@ -68,7 +69,7 @@ def main():
     modes = a.only.split(",")
     facts = {"supported_modes": modes,
              "defaults_by_mode": {m: {"width": 864, "height": 480, "fps": 24, "video_frames": 56} for m in modes},
-             "output_formats_by_mode": {"img_gen": ["png", "jpeg"], "vid_gen": ["webm", "webp", "avi"]},
+             "output_formats_by_mode": {"img_gen": ["png", "jpeg"], "vid_gen": ["webm", "webp", "avi", "avi_raw"]},
              "loras": [{"name": "style", "path": "h3/style.safetensors"}, {"name": "x", "path": "a/x.gguf"},
                        {"name": "x", "path": "b/x.gguf"}]}
 

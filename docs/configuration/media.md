@@ -24,6 +24,7 @@ part in a generation, so its expert cache and memory settings do not apply to th
 | --- | --- |
 | `models` | One entry per image or video model |
 | `sd-server` | The program. Left out: `sd-server` (`sd-server.exe`) beside the `basalt` program |
+| `ffmpeg` | The FFmpeg program that writes [MP4 files](#mp4). Left out: `ffmpeg` (`ffmpeg.exe`) beside the `basalt` program, else the one on the `PATH` |
 | `dir` | The folder of videos, and of images asked for as links; left out: `media` |
 | `base-url` | The start of the links, like `https://files.example.com`; left out: the address the request came to |
 | `ttl` | Seconds a file is kept; left out or `0`: until it is deleted |
@@ -116,7 +117,7 @@ A name the folder does not have gets a 400 with the names it has. `<lora:name:1>
 | `sampler_name`, `scheduler` | `sd-server`'s names, or those of A1111 and ComfyUI (`DPM++ 2M`, `dpmpp_2m`, `euler_ancestral`) |
 | `sigmas` | An array of numbers, or a preset: `minimax-h3-image`, `p-h3-image`, `qwen-image-2.1-turbo`, `hyperflow-h3-flash-4`, `-6`, `-8` |
 | `lora` | [LoRAs](#loras) |
-| `output_format` | Images: `png`, `jpeg`, `webp`. Videos: `webm`, `webp`, `avi`; `sd-server` writes no MP4 |
+| `output_format` | Images: `png`, `jpeg`, `webp`. Videos: [`mp4`](#mp4), `webm`, `webp`, `avi`, `avi_raw` |
 | `extra_body` | Any other field of `sd-server`'s [native API](https://github.com/unslothai/stable-diffusion.cpp/blob/master/examples/server/api.md), laid over the request |
 
 A field Basalt does not know is ignored. Pictures are base64, data URLs or uploaded files; the server fetches no address.
@@ -137,24 +138,36 @@ curl http://127.0.0.1:8080/v1/images/generations -H "Content-Type: application/j
   forgets it. A job is remembered for ten minutes after its end. Clients made for OpenAI's API wait for the images
   themselves: with `async` in the block they have to send `"async": false`.
 
-While a generation runs, the console's expert map shows it instead: the cells light up as it gets done, with its sampling step
-above them. Image and video models have no experts.
+While a generation runs, the console's expert map shows it instead: the cells light up as it gets done, with its stage or its
+sampling step above them. Image and video models have no experts.
 
 ### Videos
 
 ```sh
 curl http://127.0.0.1:8080/v1/videos -H "Content-Type: application/json" \
   -d '{"model": "h3-video", "prompt": "a lighthouse at dawn, waves", "seconds": 4}'
-curl http://127.0.0.1:8080/v1/videos/video_ID/content -o video.webm
+curl http://127.0.0.1:8080/v1/videos/video_ID/content -o video.mp4
 ```
 
 - `POST /v1/videos` answers at once with a job. `seconds` (at most 600), or `frames`, is the length; `fps` the rate;
   `input_reference` the first frame.
-- `GET /v1/videos/{id}` has its `status` (`queued`, `in_progress`, `completed`, `failed`), `progress` and `error`.
+- `GET /v1/videos/{id}` has its `status` (`queued`, `in_progress`, `completed`, `failed`), `progress` and `error`, and while it runs
+  its `stage`, with `step` of `steps` while that is `sampling`; an image's job has the same.
   `GET /v1/videos/{id}/content` is the file, and a 409 until it is done. `GET /v1/videos` lists the videos.
 - `DELETE /v1/videos/{id}` cancels a video, or deletes it with its file.
 - The file is in `dir` and survives a restart, until `ttl`. `/v1/media/{file}` serves it, and the images asked for as links,
   with the API key when the server has one.
+
+### MP4
+
+`sd-server` writes no MP4, so FFmpeg makes it from the uncompressed video: H.264 with AAC sound, which browsers, phones and
+editors play. With FFmpeg on the machine a video is an MP4 unless the request's `output_format` says otherwise; without it a
+video is a WebM, and a request for an MP4 gets a 400 with the reason. The server's start prints `mp4 on` or `mp4 off`.
+
+- The release archives do not include FFmpeg. Any build with `libx264` does: put `ffmpeg.exe` beside `basalt.exe`, or have it on the
+  `PATH`. A shared build's DLLs beside it also turn on [video input](../platforms.md#ffmpeg-for-video) for the chat models.
+- A video over 1 GiB uncompressed is made from `sd-server`'s WebM instead, to spare the RAM.
+- When FFmpeg fails on a finished video, the video is kept in the format it came in; its `file` says which, and the log why.
 
 ## Sharing the card
 

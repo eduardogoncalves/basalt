@@ -2,6 +2,7 @@
 
     "media": {
       "sd-server": "bin/sd-server.exe",            default: sd-server beside the engine binary
+      "ffmpeg": "bin/ffmpeg.exe",                  default: ffmpeg beside the engine binary, else on the PATH; writes the MP4s
       "dir": "media", "base-url": "", "ttl": 0,    where files go, the links' base, seconds a file is kept (0: for good)
       "response-format": "b64_json", "async": false,       what an image request that does not say gets
       "models": [{"alias": "h3-video", "model": "h3.gguf", "vae": "vae.safetensors", "llm": "qwen.gguf", "offload-to-cpu": true}]
@@ -19,7 +20,7 @@ import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SECTION_KEYS = ("sd-server", "dir", "base-url", "ttl", "response-format", "async", "models")
+SECTION_KEYS = ("sd-server", "ffmpeg", "dir", "base-url", "ttl", "response-format", "async", "models")
 FORMATS = ("b64_json", "url")                             # how an image request gets its images
 # sd-server's own spelling of the flags it writes with an underscore
 UNDERSCORED = {"clip-l": "clip_l", "clip-g": "clip_g", "clip-vision": "clip_vision", "llm-vision": "llm_vision"}
@@ -48,6 +49,7 @@ class MediaModel:
 class MediaConfig:
     models: list[MediaModel]
     exe: str | None = None
+    ffmpeg: str | None = None                               # None: looked for (serve/media/mp4.py)
     folder: str = "media"
     base_url: str = ""
     ttl: float = 0
@@ -154,6 +156,8 @@ def media_config(section, here: Path) -> MediaConfig | None:
                       ttl=_seconds("media.ttl", section.get("ttl", 0)))
     if section.get("sd-server") is not None:
         out.exe = str(here / os.path.expanduser(_text("media.sd-server", section["sd-server"])))
+    if section.get("ffmpeg") is not None:
+        out.ffmpeg = str(here / os.path.expanduser(_text("media.ffmpeg", section["ffmpeg"])))
     base = section.get("base-url", "")
     if not isinstance(base, str) or base and not base.startswith(("http://", "https://")):
         raise ValueError("media.base-url: an address that starts with http:// or https://")
@@ -178,6 +182,8 @@ def missing_files(config: MediaConfig) -> list[str]:
     out = []
     if not config.exe or not os.path.isfile(config.exe):
         out.append(f'media: sd-server was not found at {config.exe} (the "sd-server" key of "media")')
+    if config.ffmpeg and not os.path.isfile(config.ffmpeg):
+        out.append(f'media: ffmpeg was not found at {config.ffmpeg} (the "ffmpeg" key of "media")')
     for model in config.models:
         out += [f"media model '{model.name}': no such file or folder: {path} (the \"{flag}\" key)"
                 for flag, path in model.files if not os.path.exists(path)]
