@@ -232,6 +232,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100
 .map.eased polygon { transition: fill .6s ease, fill-opacity .9s ease, stroke .4s ease; }
 .map polygon.flat { fill-opacity: .85; }
 .map polygon.t0 { fill: var(--t-vram); }
+.map polygon.gen { fill: var(--accent); }
 .map polygon.t1 { fill: var(--t-peer); }
 .map polygon.t2 { fill: var(--t-cpu); }
 .map polygon.t2:not(.flat), .map polygon.t3:not(.flat) { fill: #12161A; stroke: #56616C; stroke-width: 1; }

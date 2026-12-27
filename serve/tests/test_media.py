@@ -310,7 +310,7 @@ class Turns(MediaBase):
         return self.ask("GET", "/api/monitor")[1]["requests"]
 
     def test_the_console_shows_a_generation_and_the_jobs_behind_it(self):
-        self.assertEqual(self.state()["live"]["queue"], [])
+        self.assertEqual((self.state()["live"]["queue"], self.state()["live"]["media"]), ([], None))
         running, behind = self.video(prompt="hold"), self.video(prompt="hold")
         self.ask("POST", "/v1/images/generations", {"model": "pics", "prompt": "hold", "async": True})
         self.wait_until(lambda: self.seen("vid_gen"))
@@ -321,6 +321,8 @@ class Turns(MediaBase):
         self.assertEqual(state["live"]["queued"], 2)
         run = {m["model"]: m for m in state["live"]["models"]}["clips"]
         self.assertEqual((run["state"], run["elapsed_s"] >= 0), ("generating", True))
+        self.wait_until(lambda: self.state()["live"]["media"]["step"])       # the page's map is the generation's
+        self.assertEqual({k: self.state()["live"]["media"][k] for k in ("model", "kind")}, {"model": "clips", "kind": "video"})
         self.assertEqual(sorted(r["state"] for r in self.requests()), ["generating", "queued", "queued"])
         for video in (behind, running):
             self.ask("DELETE", f"/v1/videos/{video['id']}")

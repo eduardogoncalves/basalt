@@ -50,7 +50,7 @@ class PageContract(unittest.TestCase):
         self.assertEqual(top - set(self.m), set())
 
     def test_the_live_fields(self):
-        live = self.reads("live") - {"models"}                         # the router's, with several models loaded
+        live = self.reads("live") - {"models", "media"}                # the router's, with several models loaded or a media model
         self.assertTrue({"state", "slots"} <= live)
         self.assertEqual(live - set(self.m["live"]), set())
 

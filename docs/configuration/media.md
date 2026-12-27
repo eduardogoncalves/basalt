@@ -137,6 +137,9 @@ curl http://127.0.0.1:8080/v1/images/generations -H "Content-Type: application/j
   forgets it. A job is remembered for ten minutes after its end. Clients made for OpenAI's API wait for the images
   themselves: with `async` in the block they have to send `"async": false`.
 
+While a generation runs, the console's expert map shows it instead: the cells light up as it gets done, with its sampling step
+above them. Image and video models have no experts.
+
 ### Videos
 
 ```sh

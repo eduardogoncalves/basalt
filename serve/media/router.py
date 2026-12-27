@@ -65,7 +65,8 @@ class MediaRouter(Router):
 
     def metrics(self, svc, *args, combined: bool = False, **kwargs) -> dict:
         """The console's state has the image and video jobs in its queue and, beside the chat models' as with several
-        models loaded, in its requests. The speeds, the slots and the experts stay the shown chat model's."""
+        models loaded, in its requests. The speeds, the slots and the experts stay the shown chat model's; `media` is the
+        generation that runs, which the page draws in the experts' place."""
         out = super().metrics(svc, *args, combined=combined, **kwargs)
         if not combined:
             return out
@@ -74,6 +75,7 @@ class MediaRouter(Router):
         chats = [q for q in live["queue"] if q.get("model") not in names]      # a media model's turn: one of its jobs
         live["queued"] += len(jobs) - (len(live["queue"]) - len(chats))
         live["queue"] = sorted(chats + jobs, key=lambda q: q.get("waited_s") or 0, reverse=True)
+        live["media"] = next(filter(None, (m.generation() for m in self.media)), None)
         with self.cv:
             loaded = list(self.active)
         if any(m in loaded or m.running or m.history for m in self.media):

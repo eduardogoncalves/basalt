@@ -359,6 +359,8 @@ function legend(tiers, ram, value, unit, extra) {
     ...(extra ? [`<span>${esc(extra)}</span>`] : [])].join(""));   // the entries are spaced by the legend's gap, no separator
 }
 function drawExperts(eng, r, peers) {
+  const live = M.live || {};
+  if (live.media && live.state !== "generating" && live.state !== "reading") return drawGeneration(live.media);
   // a dense model has no experts: the column says where its weights live, and flags any that are off the GPU
   const wmap = M.experts_map && M.experts_map.kind === "weights" ? M.experts_map : null, dense = wmap || num(eng.host_weight_bytes);
   html($("#exp-h"), `${esc(dense ? BTI18N.t('experts.weights') : BTI18N.t('experts.experts'))}${!dense && r ? `<span>${esc(BTI18N.t('hero.decodeLastRequest'))}</span>` : ""}`);
@@ -382,8 +384,26 @@ function drawExperts(eng, r, peers) {
     : map ? `<span>${esc(BTI18N.t('experts.shownLine', { shown: fmt(map.tier.length), total: fmt(map.total), per: fmt(Math.max(1, Math.round(map.total / map.tier.length))) }))}</span>`
     : `<span>${held ? esc(BTI18N.t('experts.heldInVramLine', { slots: fmt(Math.min(eng.expert_slots, eng.expert_total)), total: fmt(eng.expert_total) })) : ""}</span><span>${resident ? esc(BTI18N.t('experts.allInVram')) : hit == null ? (r ? esc(BTI18N.t('experts.noLookupsReported')) : esc(BTI18N.t('experts.noRequestYet'))) : esc(BTI18N.t('experts.lastRequestLookups'))}</span>`);
   if (map) return drawExpertMap(map);
+  XA.sweep = null;
   actFeed(null);
   drawSplit(tiers, hit == null ? "" : [BTI18N.t('experts.splitTitle', { cells: SPLIT_CELLS }), held].filter(Boolean).join("\n"));
+}
+// an image or a video under way: its model has no experts, so the cells are the generation. As many are lit as it is done, from
+// the top row down, and the pass sweeps them like a dense model's
+function drawGeneration(job) {
+  const done = clamp((num(job.progress) ? job.progress : 0) / 100, 0, 1), lit = Math.round(done * MAP_CELLS);
+  $(".exp").classList.remove("spill");
+  html($("#exp-h"), esc(BTI18N.t('experts.generation')));
+  html($("#exp-v"), `${Math.round(done * 100)}<small>%</small>`);
+  html($("#exp-leg"), num(job.steps) ? `<span>${esc(BTI18N.t('experts.step', { n: job.step, total: job.steps }))}</span>` : "");
+  title($("#exp-leg"), "");
+  html($("#exp-key"), `<span>${esc(job.model)}</span>`);
+  paintMap(Array.from({ length: MAP_CELLS }, (_, i) => i < lit ? "gen" : "t0"), Array.from({ length: MAP_CELLS }, (_, i) => i < lit ? ".6" : ".16"));
+  if (!XA.sweep) XA.sweep = { pos: 0 };
+  Object.assign(XA.sweep, { on: true, prefill: false, tps: 60, slow: [] });
+  XA.rate = null; XA.rip = [];
+  actKick();
+  title($("#exp-map"), BTI18N.t('experts.generationTitle'));
 }
 // the weights of a dense model, drawn like the experts: where they sit (VRAM, RAM, SSD), by bytes. The token embedding and the
 // vision encoder kept in RAM on purpose count in the RAM tier; weights spilled to RAM or the SSD add a warning

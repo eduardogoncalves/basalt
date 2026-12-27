@@ -47,6 +47,7 @@ class Job:
         self.record: dict | None = None                 # its entry on the Requests page
         self.started: float | None = None               # when its generation began
         self.status, self.progress = QUEUED, 0
+        self.step = self.steps = None                   # the sampling's, once it began
         self.created, self.finished = int(time.time()), None
         self.error: JobRefused | None = None
         self.images: list[dict] = []                    # {"b64_json": ...}, or {"file": name} with `links`
@@ -163,6 +164,11 @@ class MediaService:
         """The jobs that have not ended, by id."""
         with self.cv:
             return {j.id: j for j in self.jobs.values() if not j.done.is_set()}
+
+    def generation(self) -> dict | None:
+        """The generation that runs, for the console's map; None without one."""
+        job = self.running
+        return job and {"model": self.model, "kind": job.ask.kind, "progress": job.progress, "step": job.step, "steps": job.steps}
 
     def waiting(self) -> list[dict]:
         """The console's queue rows of the jobs whose generation has not begun."""
@@ -396,6 +402,7 @@ class MediaService:
     def _note_progress(self, job: Job, progress: dict) -> None:
         if progress.get("stage") == "sampling" and progress.get("total"):
             low, high = SAMPLING_SPAN
+            job.step, job.steps = progress.get("completed") or 0, progress["total"]
             job.progress = max(job.progress, low + int((high - low) * (progress.get("completed") or 0) / progress["total"]))
             self._show(job)
 
