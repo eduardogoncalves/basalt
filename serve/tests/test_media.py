@@ -297,6 +297,54 @@ class Turns(MediaBase):
         (self.folder / "release").touch()
         self.assertEqual(self.finished(second)["status"], "completed")
 
+    def ran(self, *jobs):
+        """Queue the jobs behind a running video, let it go, and return which model ran each, in order."""
+        first = self.video(prompt="hold")
+        self.wait_until(lambda: self.seen("vid_gen"))
+        for kind in jobs:
+            if kind == "chat":
+                self.chat_later("A")
+                self.wait_until(lambda: "A" in self.queued())
+            elif kind == "video":
+                self.video()
+            else:
+                self.ask("POST", "/v1/images/generations", {"model": "pics", "prompt": "a", "async": True})
+                self.wait_until(lambda: "pics" in self.queued())
+        (self.folder / "release").touch()
+        self.wait_until(lambda: self.ask("GET", f"/v1/videos/{first['id']}")[1]["status"] == "completed")
+        self.wait_until(lambda: not any(m.live_reqs for m in self.media.values()) and not self.queued())
+        lines = [json.loads(x) for x in (self.folder / "seen.jsonl").read_text().splitlines()]
+        return [k[:3] for x in lines for k in x if k in ("vid_gen", "img_gen")], len(self.seen("argv"))
+
+    def test_the_queued_jobs_of_one_model_run_together(self):
+        self.assertEqual(self.ran("image", "video", "image", "video"), (["vid"] * 3 + ["img"] * 2, 2))
+
+    def test_another_model_waits_no_longer_than_the_batch(self):
+        self.router.batch = 0
+        self.assertEqual(self.ran("image", "video", "image", "video"), (["vid", "img", "vid", "img", "vid"], 5))
+
+    def test_a_chat_goes_before_a_model_that_waited_longer(self):
+        loads, swap = [], self.router._swap
+        self.router._swap = lambda old, new, *rest: loads.append(new.model) or swap(old, new, *rest)
+        self.assertEqual(self.ran("image", "video", "chat"), (["vid", "img", "vid"], 3))
+        self.assertEqual(loads, ["clips", "A", "pics", "clips"])
+
+    def test_a_turn_kept_for_a_cancelled_job_is_given_back(self):
+        first, second = self.video(prompt="hold"), self.video()
+        clips = self.media["clips"]
+        end, gone = clips._end, clips.job(second["id"])
+
+        def cancels(job, error):                        # between the first generation's end and the next one's start
+            end(job, error)
+            if job.id == first["id"]:
+                self.assertIsNotNone(clips.turn)
+                clips.forget(gone)
+        clips._end = cancels
+        (self.folder / "release").touch()
+        self.finished(first)
+        self.assertEqual(self.chat("A")[0], 200)
+        self.assertIsNone(clips.turn)
+
     def test_a_chat_need_not_name_the_only_chat_model(self):
         for name in ({}, {"model": "anything"}):
             self.assertEqual(self.post("/v1/chat/completions", {"messages": MSGS, "max_tokens": 8, **name})[0], 200)
@@ -494,7 +542,7 @@ class Config(unittest.TestCase):
                 ([{**ok, "makes": "gif"}], {}, "media.models[0].makes"), ([{**ok, "steps": [1]}], {}, "media.models[0].steps"), ([{**ok, "listen-port": 1}], {}, "address"),
                 ([{**ok, "sd-args": "--listen-ip=0.0.0.0"}], {}, "address"), ([{**ok, "sd-args": '"a'}], {}, "quote"),
                 ([ok], {"ttl": -1}, "media.ttl"), ([ok], {"steps": 3}, "media.steps"), ([ok], {"async": 1}, "media.async"),
-                ([ok], {"response-format": "file"}, "media.response-format"), ([ok], {"base-url": "x"}, "base-url")):
+                ([ok], {"response-format": "file"}, "media.response-format"), ([ok], {"batch": -1}, "media.batch"), ([ok], {"base-url": "x"}, "base-url")):
             with self.subTest(said=said), self.assertRaises(ValueError) as e:
                 self.read(*models, **section)
             self.assertIn(said, str(e.exception))

@@ -30,6 +30,7 @@ part in a generation, so its expert cache and memory settings do not apply to th
 | `ttl` | Seconds a file is kept; left out or `0`: until it is deleted |
 | `response-format` | `b64_json` or `url`: how an image request that does not say gets its images; left out: `b64_json` |
 | `async` | `true`: an image request that does not say gets a job at once; left out: `false`, it waits for its images |
+| `batch` | Seconds one model's queued jobs [go on](#sharing-the-card) while another image or video model waits; left out: `1800`; `0`: they take turns job by job |
 
 | Model entry | |
 | --- | --- |
@@ -171,8 +172,12 @@ video is a WebM, and a request for an MP4 gets a 400 with the reason. The server
 
 ## Sharing the card
 
-An image or video model takes [turns](models.md) with the chat models. A generation is one turn: a chat request that
-arrives meanwhile waits for it, and goes before the generations still queued behind.
+An image or video model takes [turns](models.md) with the chat models. A chat request that arrives during a
+generation waits for that one, and goes before all the generations still queued.
+
+The queued jobs of one model run together: with images and videos queued, all the videos and then all the images, so the
+weights are not read again for every job. Another image or video model that has waited `batch` seconds gets the card after the
+generation that runs.
 
 - The chat model is ended, not put to sleep, unless [`model-cache-mib`](models.md#parking-models-in-ram) is set. Leave that at `0` when the
   RAM must hold the image or video model.

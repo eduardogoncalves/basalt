@@ -1,7 +1,8 @@
-"""An image or video model as the router sees it, and its generations: one after the other, each holding a turn on the card.
+"""An image or video model as the router sees it, and its generations: one after the other, holding a turn on the card.
 
 A generation is a job of sd-server's native API, so an image and a video take the same path: submit, follow, collect. The
-turn is the router's own, so a chat request that waits gets the card between two generations, as between two chats."""
+turn is the router's own, so a chat request that waits gets the card between two generations, as between two chats. While
+nothing else needs the card, the queued generations go on in one turn (MediaRouter.keeps)."""
 from __future__ import annotations
 
 import base64
@@ -17,6 +18,7 @@ from serve.media.monitor import MediaMonitor
 from serve.media.mp4 import ConvertError, Mp4, source_format
 from serve.media.process import CAPABILITIES, SdServer
 from serve.media.store import MediaStore
+from serve.router import Turn
 from serve.service_core import REQUESTS_SHOWN
 
 POLL_S = 1.0                            # how often a running generation is looked at
@@ -127,6 +129,7 @@ class MediaService:
         self.history: collections.deque[dict] = collections.deque(maxlen=REQUESTS_SHOWN)
         self.monitor = MediaMonitor(self)
         self.running: Job | None = None                 # the job whose generation runs
+        self.turn: Turn | None = None                   # the worker's, kept from one generation to the next
 
     # --- the router's side
 
@@ -299,13 +302,17 @@ class MediaService:
         while True:
             with self.cv:
                 idle = self.idle_unload if self.idle_unload and self.loaded() else None
-                self.cv.wait_for(lambda: self.pending or self.stopping, idle)
+                self.cv.wait_for(lambda: self.pending or self.stopping or self.turn, idle)
                 left = list(self.pending) if self.stopping else []
                 if self.stopping:
                     self.pending.clear()
                 job = self.pending.popleft() if self.pending else None
             for waited in left:
                 self._end(waited, JobRefused(503, "server_error", "the server is stopping"))
+            if job is None and self.turn:                # the job it was kept for was cancelled
+                self.router.leave(self.turn)
+                self.turn = None
+                continue
             if self.stopping and job is None:
                 return
             if job is None:
@@ -317,7 +324,7 @@ class MediaService:
 
     def _work(self, job: Job) -> JobRefused | None:
         """Take a turn and run `job` in it; why it failed, or None."""
-        turn, t = self.router.join(self), time.time()
+        turn, t = self.turn or self.router.join(self), time.time()
         try:
             while not self.router.wait(turn, POLL_S):
                 self._check(job)
@@ -340,7 +347,9 @@ class MediaService:
             error = None
         finally:
             self.running = None
-            self.router.leave(turn)
+            self.turn = turn if self.router.keeps(turn) and self.pending else None
+            if self.turn is None:
+                self.router.leave(turn)
         print(f"[server] {self.model}: {job.ask.kind} {f'failed ({error})' if error else 'done'} in {time.time() - t:.1f} s",
               flush=True)
         return error

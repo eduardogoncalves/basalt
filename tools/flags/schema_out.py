@@ -36,6 +36,7 @@ MEDIA = {
         "ttl": {**SECONDS, "description": "Seconds a file is kept; 0 keeps it."},
         "response-format": {"enum": ["b64_json", "url"], "description": "How an image request that does not say gets its images (b64_json)."},
         "async": {"type": "boolean", "description": "Whether an image request that does not say gets a job at once instead of its images (false)."},
+        "batch": {**SECONDS, "description": "Seconds one model's queued jobs go on while another image or video model waits (1800); 0 takes turns job by job."},
         "models": {"description": "One entry per model. A key not listed here is a flag of sd-server.", "type": "array",
                    "minItems": 1, "items": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]},
                    "properties": {

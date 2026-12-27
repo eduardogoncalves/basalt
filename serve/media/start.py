@@ -41,4 +41,4 @@ def router_of(media: MediaConfig | None, engine_bin=None, **limits) -> Router:
     problem = mp4.problem()
     print(tagged("media", f"mp4 off, {problem}" if problem else f"mp4 on, {mp4.exe()}"), flush=True)
     return MediaRouter([], media=[MediaService(m, media.exe, store, mp4) for m in media.models], store=store,
-                       response_format=media.response_format, later=media.later, **limits)
+                       response_format=media.response_format, later=media.later, batch=media.batch, **limits)

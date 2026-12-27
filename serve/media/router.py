@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from serve.engine.errors import GpuBusy, ServerPaused
-from serve.media.config import FORMATS
+from serve.media.config import BATCH_S, FORMATS
 from serve.media.jobs import MediaService
 from serve.media.store import MediaStore
-from serve.router import Router
+from serve.router import GRANTED, Router, Turn
 from serve.service_core import REQUESTS_SHOWN
 
 
@@ -14,9 +14,10 @@ class MediaRouter(Router):
     kept out of what is about chat: `services`, the model the status routes and the speeds are about, the model cache."""
 
     def __init__(self, services: list, *args, media: list[MediaService], store: MediaStore,
-                 response_format: str = FORMATS[0], later: bool = False, **kwargs):
+                 response_format: str = FORMATS[0], later: bool = False, batch: float = BATCH_S, **kwargs):
         self.media, self.store = tuple(media), store
         self.response_format, self.later = response_format, later     # of the image requests that do not say
+        self.batch = batch                              # how long a waiting image or video model lets another's jobs go on
         super().__init__(services, *args, **kwargs)
         for svc in self.media:
             svc.router = self
@@ -42,6 +43,21 @@ class MediaRouter(Router):
                 raise ServerPaused("the server is paused; POST /wake to serve requests again")
             if self.slept or self._sleep_control:
                 raise GpuBusy("GPU control is held; POST /wake before using the model")
+
+    def keeps(self, turn: Turn) -> bool:
+        """Whether a model whose generation ended may start its next one in the same turn. The queued jobs of one model run
+        together, as each change of model reads tens of GiB again; a chat ends that at once, and goes before the other
+        image and video models, and one of those ends it after `batch` seconds in the queue."""
+        with self.cv:
+            if turn.state != GRANTED or self.stopping or self.paused or self.slept or self._sleep_control:
+                return False
+            chats = [t for t in self.queue if t.svc not in self.media]
+            if chats:
+                rest = [t for t in self.queue if t.svc in self.media]
+                self.queue.clear()
+                self.queue.extend(chats + rest)
+                return False
+            return all(self.clock() - t.at < self.batch for t in self.queue if t.svc is not turn.svc)
 
     def shown(self):
         with self.cv:

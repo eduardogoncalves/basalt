@@ -5,6 +5,7 @@
       "ffmpeg": "bin/ffmpeg.exe",                  default: ffmpeg beside the engine binary, else on the PATH; writes the MP4s
       "dir": "media", "base-url": "", "ttl": 0,    where files go, the links' base, seconds a file is kept (0: for good)
       "response-format": "b64_json", "async": false,       what an image request that does not say gets
+      "batch": 1800,                               seconds one model's queued jobs go on while another model here waits
       "models": [{"alias": "h3-video", "model": "h3.gguf", "vae": "vae.safetensors", "llm": "qwen.gguf", "offload-to-cpu": true}]
     }
 
@@ -20,7 +21,8 @@ import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SECTION_KEYS = ("sd-server", "ffmpeg", "dir", "base-url", "ttl", "response-format", "async", "models")
+SECTION_KEYS = ("sd-server", "ffmpeg", "dir", "base-url", "ttl", "response-format", "async", "batch", "models")
+BATCH_S = 1800.0
 FORMATS = ("b64_json", "url")                             # how an image request gets its images
 # sd-server's own spelling of the flags it writes with an underscore
 UNDERSCORED = {"clip-l": "clip_l", "clip-g": "clip_g", "clip-vision": "clip_vision", "llm-vision": "llm_vision"}
@@ -55,6 +57,7 @@ class MediaConfig:
     ttl: float = 0
     response_format: str = FORMATS[0]                       # of the image requests that do not say
     later: bool = False                                     # "async": likewise
+    batch: float = BATCH_S                                  # seconds one model's queued jobs go on while another waits
 
 
 def split_args(text: str) -> list[str]:
@@ -153,7 +156,8 @@ def media_config(section, here: Path) -> MediaConfig | None:
             raise ValueError(f"media.models[{i}]: {model.name!r} names two models: give each its own alias")
         seen.add(model.name)
     out = MediaConfig(models, folder=str(here / os.path.expanduser(_text("media.dir", section.get("dir", "media")))),
-                      ttl=_seconds("media.ttl", section.get("ttl", 0)))
+                      ttl=_seconds("media.ttl", section.get("ttl", 0)),
+                      batch=_seconds("media.batch", section.get("batch", BATCH_S)))
     if section.get("sd-server") is not None:
         out.exe = str(here / os.path.expanduser(_text("media.sd-server", section["sd-server"])))
     if section.get("ffmpeg") is not None:
