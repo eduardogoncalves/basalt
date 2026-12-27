@@ -13,6 +13,9 @@ name: Sync, patch and release (Windows x64 CUDA 13)
 on:
   schedule:
     - cron: '0 6 * * *' # daily, 06:00 UTC
+  push:
+    branches: [ci] # a change of the workflow itself
+    paths: ['.github/**']
   workflow_dispatch:
     inputs:
       patch_branch:

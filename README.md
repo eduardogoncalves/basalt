@@ -10,7 +10,7 @@ This fork of [jesdga95/basalt](https://github.com/jesdga95/basalt) keeps three k
 
 ## Workflow: `Sync, patch and release (Windows x64 CUDA 13)`
 
-[`.github/workflows/windows-cuda-release.yml`](.github/workflows/windows-cuda-release.yml) runs daily at 06:00 UTC and on demand (Actions tab, "Run workflow"):
+[`.github/workflows/windows-cuda-release.yml`](.github/workflows/windows-cuda-release.yml) runs daily at 06:00 UTC, on demand (Actions tab, "Run workflow") and when a push to `ci` changes `.github`:
 
 1. **sync-main**: fast-forwards `main` to upstream. Needs the `SYNC_TOKEN` secret (below); without it the step only warns.
 2. **prepare**: rebases the commits of `sd-image-video` onto the latest official release (`vX.Y.Z`) that has a Windows archive. If they no longer apply, the run stops and the summary lists the conflicting files: rebase `sd-image-video` by hand and run again. A patch that touches the C++/CUDA sources is refused, because the official programs would not have it.
