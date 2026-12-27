@@ -6,8 +6,10 @@ import math
 import re
 from dataclasses import dataclass, field
 
+IMAGE_SIDE_MAX = 4096                   # sd-server's
 SECONDS_MAX = 600
 SIZE = re.compile(r"(\d{1,5})[xX](\d{1,5})")
+LIMITS = {"sample_steps": (1, math.inf), "txt_cfg": (0, math.inf), "strength": (0, 1)}     # sd-server's own
 LORA_TAG = re.compile(r"<lora:[^>]*>")
 
 # sd-server drops a sampler or scheduler name it does not know and runs the model's default, so the names are checked here
@@ -141,6 +143,9 @@ def sampling(req: dict) -> dict:
         key, value = first(req, *keys)
         if key is not None:
             target[native] = number(key, value, whole=whole)
+            low, high = LIMITS.get(native, (-math.inf, math.inf))
+            if not low <= target[native] <= high:
+                raise ValueError(f"{key}: " + (f"{low} or more" if high == math.inf else f"from {low} to {high}"))
     for native, keys, read in (("sample_method", ("sampler_name", "sample_method", "sampling_method"), sampler),
                                ("scheduler", ("scheduler",), scheduler),
                                ("custom_sigmas", ("sigmas", "custom_sigmas"), sigmas)):
@@ -234,6 +239,8 @@ def generation(kind: str, req: dict, *, edit: bool = False) -> Generation:
     if req.get("output_compression") is not None:
         native["output_compression"] = number("output_compression", req["output_compression"], whole=True)
     if kind == "image":
+        if size and max(size) > IMAGE_SIDE_MAX:
+            raise ValueError(f"size: at most {IMAGE_SIDE_MAX} a side")
         if req.get("n") is not None:
             native["batch_count"] = number("n", req["n"], whole=True)
             if native["batch_count"] < 1:

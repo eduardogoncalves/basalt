@@ -22,6 +22,8 @@ POLL_S = 1.0                            # how often a running generation is look
 FINISHED_KEPT_S = 600.0                 # how long a finished job is remembered; a stored video does not need it
 QUEUED, RUNNING, COMPLETED, FAILED = "queued", "in_progress", "completed", "failed"
 MODES = {"image": "img_gen", "video": "vid_gen"}
+# what sd-server writes, until its first load says which of them it was built with
+FORMATS = {"image": ("png", "jpeg", "webp"), "video": ("webm", "webp", "avi", "avi_raw")}
 VIDEO_FORMATS = ("mp4", "webm")         # what browsers play, taken before whatever else sd-server offers
 SAMPLING_SPAN = (5, 90)                 # the share of a job's progress its sampling steps cover
 
@@ -197,6 +199,7 @@ class MediaService:
     def submit(self, job: Job) -> Job:
         if job.ask.kind not in self.modes():
             raise ValueError(f"model: {self.model} does not make {job.ask.kind}s")
+        self._check_ask(job.ask)
         with self.cv:
             if self.stopping:
                 raise EngineDied("the server is stopping")
@@ -208,6 +211,19 @@ class MediaService:
                 self.worker.start()
             self.cv.notify_all()
         return job
+
+    def _check_ask(self, ask: Generation) -> None:
+        """Refuse at once what sd-server would refuse when the job's turn comes, as far as it can be known by now."""
+        asked = ask.native.get("output_format")
+        offered = ((self.facts or {}).get("output_formats_by_mode") or {}).get(MODES[ask.kind]) or FORMATS[ask.kind]
+        if asked is not None and asked not in offered:
+            raise ValueError(f"output_format: {asked!r} is not a format of {ask.kind}s here, expected one of: {', '.join(offered)}")
+        if self.loaded():                               # else the folder is read again by the load, with files added since
+            for entry in ask.lora:
+                try:
+                    self._lora_path(entry["path"], (self.facts or {}).get("loras") or [])
+                except JobRefused as e:
+                    raise ValueError(str(e)) from None
 
     def job(self, job_id: str) -> Job | None:
         with self.cv:

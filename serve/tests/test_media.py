@@ -337,6 +337,24 @@ class Turns(MediaBase):
         status, reply, _ = self.ask("POST", "/v1/images/generations", {**ask, "async": False, "response_format": "b64_json"})
         self.assertEqual((status, list(reply["data"][0])), (200, ["b64_json"]))
 
+    def test_what_cannot_run_is_refused_before_it_is_queued(self):
+        wrong = (({"output_format": "mp4"}, "webm, webp, avi"), ({"extra_body": {"output_format": "gif"}}, "'gif'"),
+                 ({"steps": 0}, "steps: 1 or more"), ({"strength": 2}, "strength: from 0 to 1"), ({"cfg_scale": -1}, "cfg_scale"))
+        for load in (False, True):
+            if load:
+                self.ask("POST", "/v1/load", {"model": "clips"})
+                wrong += (({"lora": ["gone"]}, "h3/style.safetensors"),)
+            for fields, said in wrong:
+                with self.subTest(fields=fields, load=load):
+                    status, reply, _ = self.ask("POST", "/v1/videos", {"model": "clips", "prompt": "a fox", **fields})
+                    self.assertEqual((status, said in reply["error"]["message"]), (400, True), reply)
+            self.assertEqual(self.media["clips"].loaded(), load)        # sd-server was not started to say so
+        self.assertEqual(self.ask("GET", "/v1/videos")[1]["data"], [])
+        self.assertEqual({r["http_status"] for r in self.requests()}, {400})
+        status, reply, _ = self.ask("POST", "/v1/images/generations", {"model": "pics", "prompt": "a", "size": "4128x64"})
+        self.assertEqual((status, "4096" in reply["error"]["message"]), (400, True))
+        self.assertEqual(self.video(output_format="WEBM")["status"], "queued")
+
     def test_a_request_is_recorded_with_its_result(self):
         big = base64.b64encode(b"\x89PNG" + bytes(9000)).decode()
         self.ask("POST", "/v1/images/edits", {"model": "pics", "prompt": "a hat", "image": big, "response_format": "url"})

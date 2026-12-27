@@ -116,7 +116,7 @@ A name the folder does not have gets a 400 with the names it has. `<lora:name:1>
 | `sampler_name`, `scheduler` | `sd-server`'s names, or those of A1111 and ComfyUI (`DPM++ 2M`, `dpmpp_2m`, `euler_ancestral`) |
 | `sigmas` | An array of numbers, or a preset: `minimax-h3-image`, `p-h3-image`, `qwen-image-2.1-turbo`, `hyperflow-h3-flash-4`, `-6`, `-8` |
 | `lora` | [LoRAs](#loras) |
-| `output_format` | Images: `png`, `jpeg`, `webp`. Videos: `webm`, `webp`, `avi` |
+| `output_format` | Images: `png`, `jpeg`, `webp`. Videos: `webm`, `webp`, `avi`; `sd-server` writes no MP4 |
 | `extra_body` | Any other field of `sd-server`'s [native API](https://github.com/unslothai/stable-diffusion.cpp/blob/master/examples/server/api.md), laid over the request |
 
 A field Basalt does not know is ignored. Pictures are base64, data URLs or uploaded files; the server fetches no address.
