@@ -327,6 +327,16 @@ class Turns(MediaBase):
         self.wait_until(lambda: self.state()["live"]["queued"] == 0)
         self.assertEqual({r["finish"] for r in self.state()["loaded_requests"] if r["model"] == "clips"}, {"cancelled"})
 
+    def test_the_block_decides_for_a_request_that_does_not_say(self):
+        self.router.response_format, self.router.later = "url", True
+        ask = {"model": "pics", "prompt": "a cat"}
+        status, job, _ = self.ask("POST", "/v1/images/generations", ask)
+        self.assertEqual((status, job["status"] in ("queued", "in_progress", "completed")), (202, True))
+        self.wait_until(lambda: self.ask("GET", f"/v1/images/{job['id']}")[1]["status"] == "completed")
+        self.assertIn("/v1/media/", self.ask("GET", f"/v1/images/{job['id']}")[1]["data"][0]["url"])
+        status, reply, _ = self.ask("POST", "/v1/images/generations", {**ask, "async": False, "response_format": "b64_json"})
+        self.assertEqual((status, list(reply["data"][0])), (200, ["b64_json"]))
+
     def test_a_request_is_recorded_with_its_result(self):
         big = base64.b64encode(b"\x89PNG" + bytes(9000)).decode()
         self.ask("POST", "/v1/images/edits", {"model": "pics", "prompt": "a hat", "image": big, "response_format": "url"})
@@ -407,6 +417,9 @@ class Config(unittest.TestCase):
         self.assertEqual((model.name, model.gpu, model.makes, out.ttl, out.folder), ("h3", 1, "image", 60, "/etc/basalt/out"))
         whole = self.read({"model": "sdxl.safetensors"}).models[0]
         self.assertEqual((whole.name, whole.args), ("sdxl.safetensors", ["--model", "/etc/basalt/sdxl.safetensors"]))
+        self.assertEqual((out.response_format, out.later), ("b64_json", False))
+        out2 = self.read({"model": "m"}, **{"response-format": "url", "async": True})
+        self.assertEqual((out2.response_format, out2.later), ("url", True))
         self.assertEqual(len(missing_files(out)), 5)            # sd-server and the four files
         self.assertIsNone(media_config(None, self.HERE))
 
@@ -417,7 +430,8 @@ class Config(unittest.TestCase):
                 ([{**ok, "gpu": "0,1"}], {}, "media.models[0].gpu"), ([{**ok, "vae": 3}], {}, "media.models[0].vae"),
                 ([{**ok, "makes": "gif"}], {}, "media.models[0].makes"), ([{**ok, "steps": [1]}], {}, "media.models[0].steps"), ([{**ok, "listen-port": 1}], {}, "address"),
                 ([{**ok, "sd-args": "--listen-ip=0.0.0.0"}], {}, "address"), ([{**ok, "sd-args": '"a'}], {}, "quote"),
-                ([ok], {"ttl": -1}, "media.ttl"), ([ok], {"steps": 3}, "media.steps"), ([ok], {"base-url": "x"}, "base-url")):
+                ([ok], {"ttl": -1}, "media.ttl"), ([ok], {"steps": 3}, "media.steps"), ([ok], {"async": 1}, "media.async"),
+                ([ok], {"response-format": "file"}, "media.response-format"), ([ok], {"base-url": "x"}, "base-url")):
             with self.subTest(said=said), self.assertRaises(ValueError) as e:
                 self.read(*models, **section)
             self.assertIn(said, str(e.exception))

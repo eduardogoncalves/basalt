@@ -35,8 +35,9 @@ def media_schemas() -> dict:
     picture = {"description": "base64, a data URL, or an object with `image_url`; a file in a form",
                "oneOf": [TEXT, {"type": "object"}]}
     image = {**common, "n": {**WHOLE, "minimum": 1}, "output_compression": WHOLE,
-             "response_format": {"type": "string", "enum": ["b64_json", "url"], "default": "b64_json"},
-             "async": {"type": "boolean", "description": "answer 202 with a job to poll at /v1/images/{id}"}}
+             "response_format": {"type": "string", "enum": ["b64_json", "url"],
+                                 "description": "left out: the config's `response-format`, else b64_json"},
+             "async": {"type": "boolean", "description": "answer 202 with a job to poll at /v1/images/{id}; left out: the config's `async`, else false"}}
     state = {"id": TEXT, "model": TEXT, "status": {"type": "string", "enum": ["queued", "in_progress", "completed", "failed"]},
              "progress": WHOLE, "created_at": WHOLE, "completed_at": {"type": ["integer", "null"]},
              "error": {"type": ["object", "null"]}}

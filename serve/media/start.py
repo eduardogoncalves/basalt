@@ -34,4 +34,5 @@ def router_of(media: MediaConfig | None, **limits) -> Router:
         return Router([], **limits)
     store = MediaStore(media.folder, media.base_url, media.ttl)
     print(tagged("media", f"{', '.join(m.name for m in media.models)}  files in {media.folder}"), flush=True)
-    return MediaRouter([], media=[MediaService(m, media.exe, store) for m in media.models], store=store, **limits)
+    return MediaRouter([], media=[MediaService(m, media.exe, store) for m in media.models], store=store,
+                       response_format=media.response_format, later=media.later, **limits)

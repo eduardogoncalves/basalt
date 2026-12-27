@@ -32,29 +32,31 @@ def api_key_of(value) -> str:
     return key.strip()
 
 
-def api_key_from_file(path: str) -> str:
-    """The key in the first line of `path`. A file that cannot be read, or whose first line holds no key, raises
-    ValueError: it never means "no key"."""
+def api_keys_from_file(path: str) -> tuple[str, ...]:
+    """The keys in `path`, one a line; blank lines and lines that start with # are not keys. A file that cannot be
+    read, or that holds no key, raises ValueError: it never means "no key"."""
     try:
         with open(path, encoding="utf-8-sig") as f:
-            line = f.readline()
+            lines = [line.strip() for line in f]
     except (OSError, UnicodeDecodeError) as e:
         raise ValueError(f"--api-key-file {path}: {e}") from None
-    if not line.strip():
-        raise ValueError(f"--api-key-file {path}: no key in its first line")
-    return line
+    keys = tuple(dict.fromkeys(line for line in lines if line and not line.startswith("#")))
+    if not keys:
+        raise ValueError(f"--api-key-file {path}: no key in it")
+    return keys
 
 
-def key_matches(given: str, key: str) -> bool:
-    """`given` is a header's value as http.server read it, each byte one character. A key with characters outside
-    ASCII arrives as UTF-8 from most clients and as Latin-1 from some; the right key passes in both forms.
-    Constant-time."""
-    raw = given.encode("latin-1", "replace")
-    ok = hmac.compare_digest(raw, key.encode())
-    try:
-        ok |= hmac.compare_digest(raw, key.encode("latin-1"))
-    except UnicodeEncodeError:
-        pass
+def key_matches(given: str, keys: str | tuple[str, ...]) -> bool:
+    """Whether `given` is the key, or one of the keys. It is a header's value as http.server read it, each byte one
+    character. A key with characters outside ASCII arrives as UTF-8 from most clients and as Latin-1 from some; the
+    right key passes in both forms. Constant-time: every key is compared, whichever matches."""
+    raw, ok = given.encode("latin-1", "replace"), False
+    for key in (keys,) if isinstance(keys, str) else keys:
+        ok |= hmac.compare_digest(raw, key.encode())
+        try:
+            ok |= hmac.compare_digest(raw, key.encode("latin-1"))
+        except UnicodeEncodeError:
+            pass
     return ok
 
 

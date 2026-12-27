@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from serve.engine.errors import GpuBusy, ServerPaused
+from serve.media.config import FORMATS
 from serve.media.jobs import MediaService
 from serve.media.store import MediaStore
 from serve.router import Router
@@ -12,8 +13,10 @@ class MediaRouter(Router):
     """Router with image and video models beside the chat models. They take turns and make room like any model, and are
     kept out of what is about chat: `services`, the model the status routes and the speeds are about, the model cache."""
 
-    def __init__(self, services: list, *args, media: list[MediaService], store: MediaStore, **kwargs):
+    def __init__(self, services: list, *args, media: list[MediaService], store: MediaStore,
+                 response_format: str = FORMATS[0], later: bool = False, **kwargs):
         self.media, self.store = tuple(media), store
+        self.response_format, self.later = response_format, later     # of the image requests that do not say
         super().__init__(services, *args, **kwargs)
         for svc in self.media:
             svc.router = self

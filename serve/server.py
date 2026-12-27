@@ -51,7 +51,7 @@ from serve.engine.vision import (EngineVision, Vision, child_env, engine_args, f
                                  VIDEO_MAX_TOKENS, gpu_text, gpus_in_play, model_plan, vision_card, vision_env, vision_item)
 from serve.models import dialect_for  # noqa: E402
 from serve.handler import Server, listen_socket, serve  # noqa: E402
-from serve.security import (LOOPBACK_NAMES, allowed_hosts_of, api_key_from_file, api_key_of,  # noqa: E402
+from serve.security import (LOOPBACK_NAMES, allowed_hosts_of, api_key_of, api_keys_from_file,  # noqa: E402
                             exposed_without_key, lan_addresses, origins_of, url_host)
 from serve.media.start import media_of, media_problems, router_of  # noqa: E402
 from serve.startup import Registry, Shared  # noqa: E402
@@ -631,15 +631,16 @@ def main() -> int:
             print("[server] error: give --api-key or --api-key-file, not both", file=sys.stderr)
             return 2
         try:
-            a.api_key = api_key_from_file(a.api_key_file)
+            shared.api_key = api_keys_from_file(a.api_key_file)
         except ValueError as e:
             print(f"[server] error: {e}", file=sys.stderr)
             return 2
-    try:
-        shared.api_key = api_key_of(a.api_key)
-    except ValueError as e:
-        print(f"[server] error: {e}: give a key, or leave --api-key out", file=sys.stderr)
-        return 2
+    else:
+        try:
+            shared.api_key = api_key_of(a.api_key)
+        except ValueError as e:
+            print(f"[server] error: {e}: give a key, or leave --api-key out", file=sys.stderr)
+            return 2
     try:
         shared.cors_origins = origins_of(a.cors_origin, "--cors-origin", wildcard=True)
         shared.session_headers = tuple(h.strip().lower() for h in (a.session_headers or "").split(",") if h.strip())
@@ -690,7 +691,8 @@ def main() -> int:
     here, page = url_host(a.host), f"http://{url_host(page_host)}:{page_port}/"
     # the one place the addresses and the APIs are printed: the server listens before the models are checked
     print(tagged("ready", f"http://{here}:{a.port}/v1  openai+anthropic  stats {page}"
-                 + (" api-key=on" if shared.api_key else "") + (f" listen-fd={a.listen_fd}" if listen else "")), flush=True)
+                 + (f" api-keys={len(shared.api_key)}" if isinstance(shared.api_key, tuple) and len(shared.api_key) > 1
+                    else " api-key=on" if shared.api_key else "") + (f" listen-fd={a.listen_fd}" if listen else "")), flush=True)
     # reachable from other devices: print the addresses
     listeners = [(a.host, a.port, "/v1")] + ([(web_host, a.web_port, "/")] if split else [])
     for host, port, path in [x for x in listeners if x[0] not in LOOPBACK_NAMES]:

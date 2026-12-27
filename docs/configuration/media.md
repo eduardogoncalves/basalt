@@ -27,6 +27,8 @@ part in a generation, so its expert cache and memory settings do not apply to th
 | `dir` | The folder of videos, and of images asked for as links; left out: `media` |
 | `base-url` | The start of the links, like `https://files.example.com`; left out: the address the request came to |
 | `ttl` | Seconds a file is kept; left out or `0`: until it is deleted |
+| `response-format` | `b64_json` or `url`: how an image request that does not say gets its images; left out: `b64_json` |
+| `async` | `true`: an image request that does not say gets a job at once; left out: `false`, it waits for its images |
 
 | Model entry | |
 | --- | --- |
@@ -127,11 +129,13 @@ curl http://127.0.0.1:8080/v1/images/generations -H "Content-Type: application/j
   -d '{"model": "h3-image", "prompt": "a lighthouse at dawn", "size": "1024x1024", "response_format": "url"}'
 ```
 
-- `POST /v1/images/generations` answers when the images are done. `n` is how many; `response_format` is `b64_json` (default) or `url`.
+- `POST /v1/images/generations` answers when the images are done. `n` is how many; `response_format` is `b64_json`
+  or `url`, and left out the block's `response-format`.
 - `POST /v1/images/edits` also takes `image` (one or more) and `mask`, as a form or as JSON.
-- A client that leaves cancels its generation. With `"async": true` the answer is a 202 with a job instead:
-  `GET /v1/images/{id}` follows it, `GET /v1/images` lists the jobs, `DELETE /v1/images/{id}` cancels or forgets it. A job is
-  remembered for ten minutes after its end.
+- A client that leaves cancels its generation. With `"async": true`, in the request or in the block, the answer is a 202 with
+  a job instead: `GET /v1/images/{id}` follows it, `GET /v1/images` lists the jobs, `DELETE /v1/images/{id}` cancels or
+  forgets it. A job is remembered for ten minutes after its end. Clients made for OpenAI's API wait for the images
+  themselves: with `async` in the block they have to send `"async": false`.
 
 ### Videos
 

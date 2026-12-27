@@ -3,6 +3,7 @@
     "media": {
       "sd-server": "bin/sd-server.exe",            default: sd-server beside the engine binary
       "dir": "media", "base-url": "", "ttl": 0,    where files go, the links' base, seconds a file is kept (0: for good)
+      "response-format": "b64_json", "async": false,       what an image request that does not say gets
       "models": [{"alias": "h3-video", "model": "h3.gguf", "vae": "vae.safetensors", "llm": "qwen.gguf", "offload-to-cpu": true}]
     }
 
@@ -18,7 +19,8 @@ import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SECTION_KEYS = ("sd-server", "dir", "base-url", "ttl", "models")
+SECTION_KEYS = ("sd-server", "dir", "base-url", "ttl", "response-format", "async", "models")
+FORMATS = ("b64_json", "url")                             # how an image request gets its images
 # sd-server's own spelling of the flags it writes with an underscore
 UNDERSCORED = {"clip-l": "clip_l", "clip-g": "clip_g", "clip-vision": "clip_vision", "llm-vision": "llm_vision"}
 # with one of these beside it, `model` is the diffusion model alone and not a whole checkpoint
@@ -49,6 +51,8 @@ class MediaConfig:
     folder: str = "media"
     base_url: str = ""
     ttl: float = 0
+    response_format: str = FORMATS[0]                       # of the image requests that do not say
+    later: bool = False                                     # "async": likewise
 
 
 def split_args(text: str) -> list[str]:
@@ -154,6 +158,11 @@ def media_config(section, here: Path) -> MediaConfig | None:
     if not isinstance(base, str) or base and not base.startswith(("http://", "https://")):
         raise ValueError("media.base-url: an address that starts with http:// or https://")
     out.base_url = base.rstrip("/")
+    out.response_format, out.later = section.get("response-format", FORMATS[0]), section.get("async", False)
+    if out.response_format not in FORMATS:
+        raise ValueError('media.response-format: "b64_json" or "url"')
+    if not isinstance(out.later, bool):
+        raise ValueError("media.async: true or false")
     return out
 
 

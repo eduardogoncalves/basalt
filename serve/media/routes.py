@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from serve.engine.errors import ClientGone, EngineDied, ModelBusy
 from serve.handler import request_path
+from serve.media.config import FORMATS
 from serve.media.fields import generation, truth
 from serve.media.jobs import Job, JobRefused, QUEUED, RUNNING
 from serve.media.multipart import parse_form
@@ -120,12 +121,12 @@ def media_handler(handler, router, serves):
                                      + ", ".join(m.model for m in router.media))
                 return self._unknown_model(path, name)
             router.check_open()
-            form = "video" if path == VIDEOS else req.get("response_format") or "b64_json"
+            form = "video" if path == VIDEOS else req.get("response_format") or router.response_format
             record = svc.monitor.open(path, req, str(form))
             try:
-                if form not in ("b64_json", "url", "video"):
+                if form not in (*FORMATS, "video"):
                     raise ValueError('response_format: "b64_json" or "url"')
-                later = path == VIDEOS or truth("async", req.get("async"))
+                later = path == VIDEOS or truth("async", router.later if req.get("async") is None else req["async"])
                 ask = generation("video", req) if path == VIDEOS else generation("image", req, edit=path == EDITS)
                 job = Job(svc.model, ask, links=form == "url", path=path, base=self._link(""))
                 job.record = record

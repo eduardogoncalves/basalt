@@ -33,6 +33,8 @@ MEDIA = {
         "dir": {"type": "string", "description": "The folder of finished videos and linked images (media)."},
         "base-url": {"type": "string", "description": "The base of the links to files; the address of the request when left out."},
         "ttl": {**SECONDS, "description": "Seconds a file is kept; 0 keeps it."},
+        "response-format": {"enum": ["b64_json", "url"], "description": "How an image request that does not say gets its images (b64_json)."},
+        "async": {"type": "boolean", "description": "Whether an image request that does not say gets a job at once instead of its images (false)."},
         "models": {"description": "One entry per model. A key not listed here is a flag of sd-server.", "type": "array",
                    "minItems": 1, "items": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]},
                    "properties": {
