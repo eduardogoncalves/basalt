@@ -1,0 +1,397 @@
+name: Sync, patch and release (Windows x64 CUDA 13)
+
+# 1. fast-forwards this fork's `main` to jesdga95/basalt `main` (needs secret SYNC_TOKEN)
+# 2. rebases the commits of the patch branch (default `sd-image-video`) onto the latest official release (vX.Y.Z)
+#    and runs the server's tests on the result
+# 3. builds sd-server.exe (stable-diffusion.cpp, CUDA), the only program compiled here; the result is cached
+# 4. publishes basalt-<tag>-windows-x64.zip: the official basalt*.exe of that release, the patched server around them
+#    (the patch is Python only) and sd-server.exe
+#
+# The release has the same version, tag and archive name as the official one. It is only built when that release, the
+# patch branch or SD_COMMIT changed, unless "force" is set; a newer patch on the same version replaces the assets.
+
+on:
+  schedule:
+    - cron: '0 6 * * *' # daily, 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      patch_branch:
+        description: 'Branch of this repo holding the patch commits (on top of an upstream commit)'
+        required: false
+        default: 'sd-image-video'
+        type: string
+      force:
+        description: 'Build and release even if a release for this upstream + patch already exists'
+        required: false
+        default: false
+        type: boolean
+      sync_main:
+        description: 'Fast-forward this fork main to upstream main'
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: windows-cuda-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  UPSTREAM_REPO: jesdga95/basalt
+  PATCH_BRANCH: ${{ inputs.patch_branch || 'sd-image-video' }}
+  SD_REPO: unslothai/stable-diffusion.cpp
+  SD_COMMIT: 1cffa3d4afc28f901afb3abe102635da45ec7a6d
+
+jobs:
+  # keep `main` an exact mirror of upstream (fast-forward only, never a force push)
+  sync-main:
+    if: ${{ github.event_name == 'schedule' || inputs.sync_main }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fast-forward main to upstream
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+          OWN_WORKFLOW: .github/workflows/windows-cuda-release.yml
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::secret SYNC_TOKEN is not set: main was not synced (see README on the ci branch)"
+            exit 0
+          fi
+          R="$GITHUB_REPOSITORY"
+
+          # upstream's own workflows (CI, release, community bots...) must not run in this fork:
+          # disable every workflow except this one, before and after the sync (the sync can add new ones)
+          disable_upstream_workflows() {
+            gh api "repos/$R/actions/workflows?per_page=100" \
+              --jq ".workflows[] | select(.state == \"active\" and .path != \"$OWN_WORKFLOW\") | \"\\(.id) \\(.path)\"" |
+            while read -r id path; do
+              echo "disabling $path"
+              gh api -X PUT "repos/$R/actions/workflows/$id/disable" || true
+            done
+          }
+
+          disable_upstream_workflows
+          gh api -X POST "repos/$R/merge-upstream" -f branch=main
+
+          # GitHub registers a workflow file only when a push first triggers it, so the push above can
+          # start upstream workflows that were never disabled: disable them, cancel their runs, and
+          # delete those runs so the Actions tab only shows this workflow
+          sleep 20
+          disable_upstream_workflows
+          upstream_runs() {
+            gh api "repos/$R/actions/runs?branch=main&event=push&per_page=100" \
+              --jq ".workflow_runs[] | select(.path != \"$OWN_WORKFLOW\") | select($1) | .id"
+          }
+          upstream_runs '.status != "completed"' | while read -r run; do
+            echo "cancelling run $run"
+            gh api -X POST "repos/$R/actions/runs/$run/cancel" || true
+          done
+          sleep 20
+          upstream_runs '.status == "completed"' | while read -r run; do
+            echo "deleting run $run"
+            gh api -X DELETE "repos/$R/actions/runs/$run" || true
+          done
+
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      upstream_sha: ${{ steps.info.outputs.upstream_sha }}
+      patch_sha: ${{ steps.info.outputs.patch_sha }}
+      tag: ${{ steps.info.outputs.tag }}
+      build: ${{ steps.exists.outputs.build }}
+    steps:
+      - name: Checkout patch branch
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.PATCH_BRANCH }}
+          fetch-depth: 0
+          path: src
+          persist-credentials: false
+
+      - name: Latest upstream release
+        id: info
+        working-directory: src
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # the newest vX.Y.Z that already has its Windows archive (one still being published is skipped)
+          TAG=$(gh api "repos/${UPSTREAM_REPO}/releases?per_page=30" --jq '
+            [ .[] | select((.draft or .prerelease) | not) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
+                  | .tag_name as $t | select([.assets[].name] | index("basalt-\($t)-windows-x64.zip")) | $t ]
+            | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last // empty')
+          if [ -z "$TAG" ]; then
+            echo "::error::no recent ${UPSTREAM_REPO} release has a basalt-<tag>-windows-x64.zip"
+            exit 1
+          fi
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch --no-tags upstream "+refs/tags/$TAG:refs/tags/$TAG"
+          U=$(git rev-parse "$TAG^{commit}")
+          S=$(git rev-parse HEAD)
+          {
+            echo "tag=$TAG"
+            echo "upstream_sha=$U"
+            echo "patch_sha=$S"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Versions"
+            echo "- upstream release \`${UPSTREAM_REPO}@$TAG\`: \`$U\`"
+            echo "- patch branch \`${PATCH_BRANCH}\`: \`$S\`"
+            echo "- sd-server \`${SD_REPO}\`: \`$SD_COMMIT\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Skip if already released
+        id: exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.info.outputs.tag }}
+          S: ${{ steps.info.outputs.patch_sha }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          # the notes of a release name the patch and the sd-server commit it was built from
+          body=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json body --jq .body 2>/dev/null || true)
+          if [ "$FORCE" != "true" ] && grep -q "$S" <<< "$body" && grep -q "$SD_COMMIT" <<< "$body"; then
+            echo "Release \`$TAG\` already has this patch and this sd-server: nothing new to build." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Rebase patch commits onto the upstream release
+        if: ${{ steps.exists.outputs.build == 'true' }}
+        working-directory: src
+        env:
+          TAG: ${{ steps.info.outputs.tag }}
+          U: ${{ steps.info.outputs.upstream_sha }}
+        run: |
+          git config user.name  "basalt-sd ci"
+          git config user.email "ci@users.noreply.github.com"
+          BASE=$(git merge-base HEAD "$U")
+          echo "patch branch is based on upstream $(git log -1 --format='%h %s' "$BASE")"
+          echo "patch commits:"; git log --oneline --no-merges "$BASE..HEAD"
+          if ! git rebase --onto "$U" "$BASE" HEAD; then
+            {
+              echo "### Patch does not apply on upstream $TAG"
+              echo "Conflicting files:"
+              echo '```'
+              git diff --name-only --diff-filter=U
+              echo '```'
+              echo "Rebase \`${PATCH_BRANCH}\` onto \`$TAG\`, resolve the conflicts and push it, then run this workflow again."
+            } >> "$GITHUB_STEP_SUMMARY"
+            git status
+            git rebase --abort || true
+            exit 1
+          fi
+          # the official programs are reused, so a change of what they are compiled from would be missing from the release
+          native=$(git diff --name-only "$U" HEAD -- src include cmake CMakeLists.txt CMakePresets.json data/flags.toml)
+          if [ -n "$native" ]; then
+            echo "::error::the patch changes the native build, which this workflow takes from the official release: $native"
+            exit 1
+          fi
+          mkdir ../out
+          git format-patch --binary --stdout "$U..HEAD" > ../out/sd-patches.mbox
+          git archive --format=tar --prefix=src/ HEAD > ../out/src.tar
+          echo "rebased patch series:"; git log --oneline "$U..HEAD"
+
+      - name: Upload the patched source
+        if: ${{ steps.exists.outputs.build == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: patched-source
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  # a patch can apply on a new release and still not work with it
+  test:
+    needs: [prepare]
+    if: ${{ needs.prepare.outputs.build == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: patched-source
+      - run: tar -xf src.tar
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        working-directory: src
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ env.pythonLocation }}
+        run: python -m pip install uv && uv sync --locked --inexact --group test
+      - name: Flag table and server tests
+        working-directory: src
+        run: |
+          python tools/flags/gen.py --check
+          python -m pytest serve/tests -n auto --dist worksteal -q
+
+  # The packed result is cached by commit and build options, so the CUDA build runs only when one of them changes.
+  windows-sd:
+    needs: [prepare]
+    if: ${{ needs.prepare.outputs.build == 'true' }}
+    runs-on: windows-2022
+    timeout-minutes: 360
+    env:
+      CUDA_RELEASE: '13.5.0'
+      # RTX 5060 Ti (Blackwell, compute capability 12.0) only: one arch keeps the build short
+      SD_CUDA_ARCHS: '120-real'
+      SD_BUILD_ID: 'v1' # bump to force a rebuild when the build options below change
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: ci
+          sparse-checkout: .github
+          persist-credentials: false
+
+      - name: Restore sd-server from cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: out
+          key: sd-server-win-cuda${{ env.CUDA_RELEASE }}-${{ env.SD_CUDA_ARCHS }}-${{ env.SD_BUILD_ID }}-${{ env.SD_COMMIT }}
+
+      - name: Fetch stable-diffusion.cpp
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        shell: bash
+        run: |
+          # the ggml patches are LF
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git init -q sd && cd sd
+          git remote add origin "https://github.com/$SD_REPO.git"
+          git fetch -q --depth 1 origin "$SD_COMMIT"
+          git checkout -q FETCH_HEAD
+          git submodule update --init --depth 1 ggml thirdparty/cutlass thirdparty/libwebp thirdparty/libwebm
+          # the fork's changes to ggml (MiniMax H3's speed among them) are patches over the submodule
+          for p in scripts/unsloth/ggml-patches/*.patch; do git -C ggml apply "../$p"; done
+
+      - name: Install CUDA Toolkit
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        shell: pwsh
+        run: ./ci/.github/scripts/install-cuda.ps1 -Release $env:CUDA_RELEASE
+
+      - name: Install Ninja
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        run: choco install ninja -y
+
+      # GGML_NATIVE=OFF: not the runner's CPU. An explicit GPU arch: "native" finds no GPU on the runner. WebM and WebP:
+      # the formats of a video browsers play
+      - name: Build sd-server
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        shell: cmd
+        working-directory: sd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ^
+            -DSD_CUDA=ON ^
+            -DGGML_NATIVE=OFF ^
+            "-DCMAKE_CUDA_ARCHITECTURES=%SD_CUDA_ARCHS%" ^
+            -DSD_BUILD_EXAMPLES=ON ^
+            -DSD_BUILD_SHARED_LIBS=OFF ^
+            -DSD_SERVER_BUILD_FRONTEND=OFF ^
+            -DSD_WEBP=ON ^
+            -DSD_WEBM=ON || exit /b 1
+          cmake --build build --target sd-server -j %NUMBER_OF_PROCESSORS% || exit /b 1
+          dumpbin /nologo /dependents build\bin\sd-server.exe > dependents.txt || exit /b 1
+
+      - name: Collect sd-server and licenses
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        shell: bash
+        run: |
+          set -eo pipefail
+          mkdir -p out/bin out/licenses
+          cp sd/build/bin/sd-server.exe out/bin/
+          cat sd/dependents.txt
+          cuda=$(cygpath "$CUDA_PATH")
+          for dll in $(grep -oiE '[a-z0-9_-]+\.dll' sd/dependents.txt | tr '[:upper:]' '[:lower:]' | sort -u); do
+            case "$dll" in
+              nvcuda.dll|cublas64_13.dll|cublaslt64_13.dll) ;;      # the driver's, and what basalt.exe needs too
+              cudart64_13.dll)
+                cp "$(find "$cuda/bin" -iname "$dll" | head -1)" out/bin/
+                cp "$cuda/LICENSE" out/licenses/LICENSE-cuda-runtime ;;
+              cu*|nv*|ggml*|*webp*|*webm*|stable-diffusion*)
+                echo "::error::sd-server.exe needs $dll, which the release does not have"; exit 1 ;;
+            esac
+          done
+          # licenses of what sd-server.exe statically links
+          cp sd/LICENSE                         out/licenses/LICENSE-stable-diffusion.cpp
+          cp sd/ggml/LICENSE                    out/licenses/LICENSE-stable-diffusion.cpp-ggml
+          cp sd/thirdparty/cutlass/LICENSE.txt  out/licenses/LICENSE-cutlass
+          cp sd/thirdparty/libwebp/COPYING      out/licenses/LICENSE-libwebp
+          cp sd/thirdparty/libwebm/LICENSE.TXT  out/licenses/LICENSE-libwebm
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: win-sd
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: [prepare, test, windows-sd]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: ci
+          sparse-checkout: .github
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: patched-source
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: win-sd
+          path: win-sd
+
+      - name: Download the official archive (${{ needs.prepare.outputs.tag }})
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" -R "$UPSTREAM_REPO" -D official -p "basalt-$TAG-windows-x64.zip"
+
+      - name: Pack
+        run: |
+          tar -xf src.tar
+          mkdir release
+          python3 ci/.github/scripts/pack.py --tag "$TAG" --source src --sd win-sd \
+            --official "official/basalt-$TAG-windows-x64.zip" --out release
+          cp sd-patches.mbox "release/sd-patches-$TAG.mbox"
+          ls -la release
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          U: ${{ needs.prepare.outputs.upstream_sha }}
+          S: ${{ needs.prepare.outputs.patch_sha }}
+        run: |
+          cat > notes.md <<EOF
+          Basalt [$TAG](https://github.com/${UPSTREAM_REPO}/releases/tag/$TAG) (\`$U\`) + patch branch \`${PATCH_BRANCH}\` @ \`$S\`.
+
+          **Windows:**
+          - [Windows x64 (CUDA 13)](https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG/basalt-$TAG-windows-x64.zip)
+
+          The \`basalt\` programs are the official ones of $TAG; the Python server around them has the patch (images and videos: \`docs/configuration/media.md\`).
+          \`bin/sd-server.exe\` is built from [${SD_REPO}](https://github.com/${SD_REPO}) @ \`$SD_COMMIT\`, for GeForce RTX 50 cards (sm_120) only; its licenses are in \`licenses/\`.
+          As with the official archive, \`cublas64_13.dll\` and \`cublasLt64_13.dll\` go into \`bin\` or on \`PATH\`, and \`uv sync\` makes the Python environment.
+          \`sd-patches-$TAG.mbox\` is the exact patch series applied on top of upstream (\`git am\`).
+          EOF
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # same Basalt release, newer patch: replace the assets, then the notes that name it
+            gh release upload "$TAG" release/* --clobber -R "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes-file notes.md
+          else
+            # tag the same upstream commit as the official release (present once main is synced), else the ci commit
+            target="$U"
+            gh api "repos/$GITHUB_REPOSITORY/commits/$U" --silent 2>/dev/null || target="$GITHUB_SHA"
+            gh release create "$TAG" release/* -R "$GITHUB_REPOSITORY" \
+              --target "$target" --title "$TAG" --notes-file notes.md --latest
+          fi
