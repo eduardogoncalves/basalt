@@ -6,7 +6,7 @@
       "models": [{"alias": "h3-video", "model": "h3.gguf", "vae": "vae.safetensors", "llm": "qwen.gguf", "offload-to-cpu": true}]
     }
 
-A model entry's own keys are `alias`, `model`, `gpu`, `idle-unload` and `sd-args`. Every other key is a flag of sd-server,
+A model entry's own keys are `alias`, `model`, `makes`, `gpu`, `idle-unload` and `sd-args`. Every other key is a flag of sd-server,
 spelled as sd-server spells it: true is a bare flag, false leaves it out, anything else is the flag's value. This server
 keeps no list of them, so a new sd-server's flags work; sd-server names the ones it does not know when it starts.
 """
@@ -28,6 +28,7 @@ PATH_FLAGS = COMPANIONS | {
     "model", "diffusion-model", "high-noise-diffusion-model", "uncond-diffusion-model", "audio-vae", "audio-encoder",
     "embeddings-connectors", "tokenizer", "control-net", "upscale-model", "ip-adapter", "motion-module", "photo-maker",
     "pulid-weights", "ad-model", "lora-model-dir", "embd-dir", "hires-upscalers-dir"}
+KINDS = ("image", "video")                               # what a model can make
 LISTEN_FLAGS = ("-l", "--listen-ip", "--listen-port")       # the address is this server's to choose
 
 
@@ -38,6 +39,7 @@ class MediaModel:
     gpu: int = 0
     idle_unload: float = 0
     files: list[tuple[str, str]] = field(default_factory=list)      # (flag, path) of every file and folder it names
+    makes: str | None = None                                # one of KINDS; None: known once sd-server has loaded it
 
 
 @dataclass
@@ -84,13 +86,17 @@ def _model(where: str, entry, here: Path) -> MediaModel:
         raise ValueError(f"{where}: expected an object")
     flags: dict[str, object] = {}
     files: list[tuple[str, str]] = []
-    alias, gpu, idle, extra = None, 0, 0.0, []
+    alias, makes, gpu, idle, extra = None, None, 0, 0.0, []
     for key, value in entry.items():
         name = str(key).strip().removeprefix("--")
         name = UNDERSCORED.get(name, name)
         at = f"{where}.{key}"
         if name == "alias":
             alias = _text(at, value)
+        elif name == "makes":
+            if value not in KINDS:
+                raise ValueError(f'{at}: "image" or "video"')
+            makes = value
         elif name == "gpu":
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise ValueError(f"{at}: one card's number")
@@ -119,7 +125,7 @@ def _model(where: str, entry, here: Path) -> MediaModel:
             name = "diffusion-model"
         args += _flag_words(f"{where}.{name}", name, value)
     main = str(flags.get("model") or flags["diffusion-model"])
-    return MediaModel(alias or Path(main).name, args + extra, gpu, idle, files)
+    return MediaModel(alias or Path(main).name, args + extra, gpu, idle, files, makes)
 
 
 def media_config(section, here: Path) -> MediaConfig | None:

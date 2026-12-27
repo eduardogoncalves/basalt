@@ -78,7 +78,7 @@ class MediaService:
         self.model, self.store = spec.name, store
         self.engine = SdServer(spec.name, exe, spec.args, spec.gpu)
         self.gpu_index, self.gpu_indices = spec.gpu, [spec.gpu]
-        self.idle_unload = spec.idle_unload
+        self.idle_unload, self.makes = spec.idle_unload, spec.makes
         self.router = None                              # set by the router it joins
         self.started_at, self.last_request_at = time.time(), None
         self.facts: dict | None = None                  # sd-server's capabilities, from its last load
@@ -140,9 +140,11 @@ class MediaService:
         return {}
 
     def modes(self) -> list[str]:
-        """What the model makes; both until its first load says."""
+        """What the model makes: sd-server's word once it has loaded, before that the config's, else both."""
         supported = (self.facts or {}).get("supported_modes")
-        return [kind for kind, mode in MODES.items() if supported is None or mode in supported]
+        if supported is None:
+            return [self.makes] if self.makes else list(MODES)
+        return [kind for kind, mode in MODES.items() if mode in supported]
 
     def model_entry(self) -> dict:
         """This model's row in /v1/models."""
@@ -155,6 +157,8 @@ class MediaService:
     # --- the requests' side
 
     def submit(self, job: Job) -> Job:
+        if job.ask.kind not in self.modes():
+            raise ValueError(f"model: {self.model} does not make {job.ask.kind}s")
         with self.cv:
             if self.stopping:
                 raise EngineDied("the server is stopping")

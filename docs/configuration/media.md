@@ -32,6 +32,7 @@ part in a generation, so its expert cache and memory settings do not apply to th
 | --- | --- |
 | `alias` | The name requests use; left out: the file's name. No chat model may have the same |
 | `model` | The checkpoint. With a `vae`, a text encoder or another part set, the diffusion model alone |
+| `makes` | `image` or `video`: what `/v1/models` lists and which requests it takes before its first start; left out: both until then |
 | `gpu` | The card, one number (`0`) |
 | `idle-unload` | Seconds without a generation before `sd-server` ends; left out or `0`: when the card is needed |
 | `sd-args` | More `sd-server` flags, written as on a command line |
@@ -53,7 +54,7 @@ card and 40 GB of RAM, with the pruned Q4 video model (11.4 GB) in RAM and its t
   "media": {
     "models": [
       {
-        "alias": "h3-video",
+        "alias": "h3-video", "makes": "video",
         "model": "h3/minimax_h3_fl2va_pruned-Q4_K_M.gguf",
         "llm": "h3/qwen3vl_32b_minimax_h3-Q4_K_M.gguf",
         "vae": "h3/minimax_h3_video_vae_fp16.safetensors",
@@ -63,7 +64,7 @@ card and 40 GB of RAM, with the pruned Q4 video model (11.4 GB) in RAM and its t
         "cfg-scale": 1, "width": 864, "height": 480, "fps": 24, "video-frames": 56
       },
       {
-        "alias": "h3-image",
+        "alias": "h3-image", "makes": "image",
         "model": "h3/minimax_h3_image_pruned_int8_convrot.safetensors",
         "llm": "h3/qwen3vl_32b_minimax_h3-Q4_K_M.gguf",
         "vae": "h3/minimax_h3_image_vae_fp16.safetensors",

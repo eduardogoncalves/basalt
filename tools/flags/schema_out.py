@@ -38,6 +38,7 @@ MEDIA = {
                    "properties": {
                        "alias": {"type": "string", "description": "The name requests use; the file's name when left out."},
                        "model": {"type": "string", "description": "The checkpoint, or the diffusion model alone beside a vae or a text encoder."},
+                       "makes": {"enum": ["image", "video"], "description": "What it makes; known after its first load when left out."},
                        "gpu": {"type": "integer", "minimum": 0, "description": "The card it runs on (0)."},
                        "idle-unload": {**SECONDS, "description": "Seconds without a generation before it is unloaded; 0 never."},
                        "sd-args": {"type": "string", "description": "More flags of sd-server, as on a command line."}}}}}}

@@ -272,6 +272,16 @@ class Turns(MediaBase):
         self.assertEqual(status, 400)
         self.assertIn("/v1/images/generations", raw)
 
+    def test_what_a_model_makes_is_known_before_its_first_load(self):
+        def kinds(name):
+            return self.ask("GET", f"/v1/models/{name}")[1]["architecture"]["output_modalities"]
+        self.assertEqual(kinds("pics"), ["image", "video"])
+        self.media["pics"].makes = "image"
+        self.assertEqual(kinds("pics"), ["image"])
+        status, reply, _ = self.ask("POST", "/v1/videos", {"model": "pics", "prompt": "a cat"})
+        self.assertEqual((status, "pics does not make videos" in reply["error"]["message"]), (400, True))
+        self.assertFalse(self.media["pics"].loaded())                   # refused without a start of sd-server
+
     def test_load_and_unload_by_name(self):
         self.assertEqual(self.ask("POST", "/v1/load", {"model": "pics"})[1], {"status": "loaded", "model": "pics"})
         self.assertTrue(self.media["pics"].loaded())
@@ -348,12 +358,13 @@ class Config(unittest.TestCase):
     def test_a_model_entry_becomes_a_command_line(self):
         out = self.read({"alias": "h3", "model": "h3.gguf", "vae": "vae.safetensors", "llm": "/w/qwen.gguf", "clip-l": "l.gguf",
                          "offload-to-cpu": True, "vae-tiling": False, "steps": 8, "flash-attn": "on", "gpu": 1,
+                         "makes": "image",
                          "sd-args": '--max-vram 14 --model-args "a b" C:\\x'}, ttl=60, dir="out")
         model = out.models[0]
         self.assertEqual(model.args, ["--diffusion-model", "/etc/basalt/h3.gguf", "--vae", "/etc/basalt/vae.safetensors",
                                       "--llm", "/w/qwen.gguf", "--clip_l", "/etc/basalt/l.gguf", "--offload-to-cpu",
                                       "--steps", "8", "--flash-attn", "on", "--max-vram", "14", "--model-args", "a b", "C:\\x"])
-        self.assertEqual((model.name, model.gpu, out.ttl, out.folder), ("h3", 1, 60, "/etc/basalt/out"))
+        self.assertEqual((model.name, model.gpu, model.makes, out.ttl, out.folder), ("h3", 1, "image", 60, "/etc/basalt/out"))
         whole = self.read({"model": "sdxl.safetensors"}).models[0]
         self.assertEqual((whole.name, whole.args), ("sdxl.safetensors", ["--model", "/etc/basalt/sdxl.safetensors"]))
         self.assertEqual(len(missing_files(out)), 5)            # sd-server and the four files
@@ -364,7 +375,7 @@ class Config(unittest.TestCase):
         for models, section, said in (
                 ([], {}, "media.models"), ([{}], {}, 'media.models[0]: "model"'), ([ok, ok], {}, "names two models"),
                 ([{**ok, "gpu": "0,1"}], {}, "media.models[0].gpu"), ([{**ok, "vae": 3}], {}, "media.models[0].vae"),
-                ([{**ok, "steps": [1]}], {}, "media.models[0].steps"), ([{**ok, "listen-port": 1}], {}, "address"),
+                ([{**ok, "makes": "gif"}], {}, "media.models[0].makes"), ([{**ok, "steps": [1]}], {}, "media.models[0].steps"), ([{**ok, "listen-port": 1}], {}, "address"),
                 ([{**ok, "sd-args": "--listen-ip=0.0.0.0"}], {}, "address"), ([{**ok, "sd-args": '"a'}], {}, "quote"),
                 ([ok], {"ttl": -1}, "media.ttl"), ([ok], {"steps": 3}, "media.steps"), ([ok], {"base-url": "x"}, "base-url")):
             with self.subTest(said=said), self.assertRaises(ValueError) as e:
