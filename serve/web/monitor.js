@@ -158,7 +158,7 @@ function readView(d) {
     const last = i === calls.length - 1 && generating && !d.output;
     h += turn(BTI18N.t('monitor.read.toolCall'), call(c.name, c.arguments), `${d.id}:call${i}`, { cls: "tool" + (last ? " hot" : ""), caret: last, keep: last, sub: c.id });
   });
-  if (!d.output && !calls.length && live(d) && !d.reasoning) h += `<div class="mon-turn"><div class="role hot">${esc(BTI18N.stateLabel(d.state))}</div><p class="mon-note">${esc(BTI18N.t('monitor.read.waitingFirstToken'))}</p></div>`;
+  if (!d.output && !calls.length && live(d) && !d.reasoning) h += `<div class="mon-turn"><div class="role hot">${esc(BTI18N.stateLabel(d.state))}</div><p class="mon-note">${/^\/v1\/(images|videos)/.test(d.path) ? "" : esc(BTI18N.t('monitor.read.waitingFirstToken'))}</p></div>`;
   else if (!d.output && !calls.length && !live(d) && !d.error) h += `<div class="mon-turn"><div class="role">${esc(BTI18N.t('monitor.answer'))}</div><p class="mon-note">${esc(BTI18N.t('monitor.read.noTextRecorded'))}</p></div>`;
   if (d.output_truncated || d.reasoning_truncated || d.tool_calls_truncated) h += `<p class="mon-note">${esc(BTI18N.t('monitor.read.cutShortNote'))}</p>`;
   return `<div class="mon-tx">${h}</div>`;

@@ -14,6 +14,8 @@ const shortCpu = s => String(s || "").replace(/\((R|TM)\)/gi, "").replace(/\s+\d
 const MIN_READ = 512;
 const readOf = x => (x.prompt_tokens || 0) - (x.reused || 0);
 const realRead = x => x.prompt_ms > 0 && readOf(x) >= MIN_READ;
+// an image or video model (sd-server's): it has no chat, no sleep and no speeds, and its row always has its own counts
+const makes = m => ((m.architecture || {}).output_modalities || []).filter(x => x !== "text");
 const readRate = x => readOf(x) / (x.prompt_ms / 1000);
 // the server's best prefill; without one, the fastest real read among the listed requests
 function bestRead(best, reqs) {
@@ -164,7 +166,8 @@ const BTBar = (function () {
     const up = M.startup && M.startup.state === "starting" ? M.startup : null;
     const none = models.length > 0 && !models.some(m => (m.status.value === "loaded" && m.parked_mib == null) || m.status.value === "loading");
     const busy = models.some(m => m.status.value === "loading" || m.status.value === "starting") || !!pending;
-    const name = (models.find(m => m.status.value === "loading") || {}).id || eng.model || "";
+    const media = models.filter(m => makes(m).length), up1 = models.filter(m => m.status.value === "loaded" && m.parked_mib == null);
+    const name = (models.find(m => m.status.value === "loading") || (up1.length === 1 && makes(up1[0]).length ? up1[0] : {})).id || eng.model || "";
     if (failed && Date.now() > failed.until) failed = null;
     let word = "", s = "", tip = "", icon = "";
     if (failed) { const f = ACT()[failed.path][1]; word = f; s = "offline"; tip = `${f}: ${failed.message}`; }
@@ -172,6 +175,7 @@ const BTBar = (function () {
     else if (up) { word = t("ui.checking"); s = "loading"; tip = t("ui.checkingModelsLine", { checked: up.checked, total: up.total }); }
     else if (weights) { word = isNum(ld.percent) ? `${ld.percent}%` : t("ui.loading"); s = "loading"; }
     else if (ld) { word = t("ui.wakingUp"); s = "loading"; }
+    else if (media.some(m => m.status.value === "loading")) { word = t("ui.loading"); s = "loading"; }
     else if (none) { if (models.some(m => m.status.value === "failed")) { word = t("ui.loadFailed"); s = "offline"; } }
     // asleep while no loaded model is awake: with several loaded the shown one may sleep beside another that serves
     else if (live.state === "asleep" && !models.some(m => m.status.value === "loaded" && !m.asleep)) { word = t("ui.asleep"); s = "idle"; icon = "zzz"; }
@@ -179,9 +183,9 @@ const BTBar = (function () {
     const refused = (M.startup && M.startup.failed) || [];
     if (refused.length) tip = refused.map(f => `${f.model}: ${f.error}`).join("\n");
     // two or more loaded (a model parked in RAM is not): the bar counts them instead of naming one
-    const n = models.filter(m => m.status.value === "loaded" && m.parked_mib == null).length;
+    const n = up1.length;
     return { name: none ? "" : n > 1 ? t("topbar.modelsLoaded", { n }) : name, word, s, tip, icon, models, live, busy, none, off: false,
-             count: ((live.slots || {}).active) || 0 };
+             count: (((live.slots || {}).active) || 0) + media.reduce((k, m) => k + (m.running || 0), 0) };
   }
 
   /* what the Bench panel and card show: the loaded model, the cards, the host and the engine build */
@@ -203,7 +207,7 @@ const BTBar = (function () {
     const gpu = (st.gpus || []).map(g => shortGpu(g.name)).filter(Boolean).join(" + ");
     const ram = isNum(hw.ram_total) && hw.ram_total > 0 ? `${Math.round(hw.ram_total / 1024 ** 3)} GB RAM` : "";
     const cpu = [shortCpu(st.cpu_name), ram].filter(Boolean).join("  /  ");
-    const m = M && (M.models || []).find(x => x.status.value === "loaded" && !x.asleep);
+    const m = M && (M.models || []).find(x => x.status.value === "loaded" && !x.asleep && !makes(x).length);
     const busy = live.state === "reading" || live.state === "generating" || live.state === "loading" || live.queued > 0 || (((live.slots || {}).active) || 0) > 0;
     return { model: m ? m.id : "", ready: !!m && live.state !== "asleep", busy, gpu, cpu, build: buildOf(M && M.build) };
   }
@@ -218,9 +222,10 @@ const BTBar = (function () {
       const r = rowView(m, v), tip = m.status.error || rowWord(m);
       // the facts line, short: context, cards, then an icon for each input beyond text;
       // the KV type and slots go in the row's tooltip
-      const c = m.basalt || {}, ins = [...((m.architecture || {}).input_modalities || []), ...(c.video ? ["video"] : [])], f = (val, lab) => `<span><b>${esc(val)}</b>${lab ? ` ${esc(lab)}` : ""}</span>`;
+      const c = m.basalt || {}, out = makes(m), ins = out.length ? [] : [...((m.architecture || {}).input_modalities || []), ...(c.video ? ["video"] : [])], f = (val, lab) => `<span><b>${esc(val)}</b>${lab ? ` ${esc(lab)}` : ""}</span>`;
       const facts = [m.context_length ? f(kt(m.context_length), "") : "",
         c.gpus ? f(String(c.gpus), t(c.gpus > 1 ? "topbar.factGpus" : "topbar.factGpu")) : "",
+        out.length ? `<span class="mo">${out.map(k => `<i title="${esc(t(k === "video" ? "topbar.factMakesVideos" : "topbar.factMakesImages"))}">${k === "video" ? ICO.film : ICO.eye}</i>`).join("")}</span>` : "",
         ins.includes("image") || ins.includes("video") ? `<span class="mo">${ins.includes("image") ? `<i title="${esc(t("topbar.factVision"))}">${ICO.eye}</i>` : ""}${ins.includes("video") ? `<i title="${esc(t("topbar.factVideo"))}">${ICO.film}</i>` : ""}</span>` : ""].filter(Boolean).join("");
       const more = [c.kv ? `${t("topbar.factKv")} ${c.kv}` : "", c.slots ? `${c.slots} ${t("topbar.factSlots")}` : ""].filter(Boolean).join(" · ");
       const cp = copiedModel === m.id;
@@ -230,7 +235,7 @@ const BTBar = (function () {
       const power = ib(m.id, r.power, ICO.power);
       return `<div class="mi md" role="group" title="${esc([m.id, tip, more].filter(Boolean).join("\n"))}" aria-label="${esc(`${m.id}, ${tip}`)}">`
         + `<button type="button" class="tx${cp ? " ok" : ""}" data-k="rcopy:${esc(m.id)}" data-act="rcopy" data-id="${esc(m.id)}" title="${esc(t("topbar.copyModelTitle"))}" aria-label="${esc(`${m.id}, ${t("topbar.copyModelTitle")}`)}">`
-        + `<span class="nm"><span>${esc(m.id)}</span><i class="ci">${cp ? ICO.check : ICO.copy}</i></span>${line}</button>${power}${ib(m.id, r.sleep, ICO.sleep)}</div>`;
+        + `<span class="nm"><span>${esc(m.id)}</span><i class="ci">${cp ? ICO.check : ICO.copy}</i></span>${line}</button>${power}${ib(m.id, out.length ? { ...r.sleep, off: true } : r.sleep, ICO.sleep)}</div>`;
     }).join("");
     return pp(" mdl r", rows, t("topbar.models"), "dialog");
   }
@@ -363,7 +368,7 @@ const BTBar = (function () {
   // the model the chat talks to: the one loaded and awake, else the engine's current
   function model() {
     if (!M) return "";
-    const m = (M.models || []).find(x => x.status.value === "loaded" && !x.asleep);
+    const m = (M.models || []).find(x => x.status.value === "loaded" && !x.asleep && !makes(x).length);
     return m ? m.id : (M.engine || {}).model || "";
   }
   return { init, update, setPage, rig, follow, control, model, snapshot: () => M, copy: copyText, refresh: () => render(), settle, rowView, state: () => ({ pending, failed: failed && { ...failed, text: `${ACT()[failed.path][1]}: ${failed.message}` } }) };

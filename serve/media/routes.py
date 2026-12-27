@@ -5,7 +5,7 @@ import json
 import re
 from urllib.parse import parse_qs, urlsplit
 
-from serve.engine.errors import ClientGone, ModelBusy
+from serve.engine.errors import ClientGone, EngineDied, ModelBusy
 from serve.handler import request_path
 from serve.media.fields import generation, truth
 from serve.media.jobs import Job, JobRefused, QUEUED, RUNNING
@@ -120,13 +120,21 @@ def media_handler(handler, router, serves):
                                      + ", ".join(m.model for m in router.media))
                 return self._unknown_model(path, name)
             router.check_open()
+            form = "video" if path == VIDEOS else req.get("response_format") or "b64_json"
+            record = svc.monitor.open(path, req, str(form))
+            try:
+                if form not in ("b64_json", "url", "video"):
+                    raise ValueError('response_format: "b64_json" or "url"')
+                later = path == VIDEOS or truth("async", req.get("async"))
+                ask = generation("video", req) if path == VIDEOS else generation("image", req, edit=path == EDITS)
+                job = Job(svc.model, ask, links=form == "url", path=path, base=self._link(""))
+                job.record = record
+                svc.submit(job)
+            except (ValueError, EngineDied) as e:
+                svc.monitor.close(record, 400 if isinstance(e, ValueError) else 503, {"error": {"message": str(e)}})
+                raise
             if path == VIDEOS:
-                return self._json(200, svc.submit(Job(svc.model, generation("video", req))).video())
-            form = req.get("response_format") or "b64_json"
-            if form not in ("b64_json", "url"):
-                raise ValueError('response_format: "b64_json" or "url"')
-            later = truth("async", req.get("async"))
-            job = svc.submit(Job(svc.model, generation("image", req, edit=path == EDITS), links=form == "url"))
+                return self._json(200, job.video())
             if later:
                 return self._json(202, self._image_job(job))
             gone = self._client_cancel()
@@ -137,7 +145,7 @@ def media_handler(handler, router, serves):
             svc.forget(job)
             if job.error:
                 return self._json(job.error.status, error_of(job.error))
-            self._json(200, {"created": job.finished, "data": self._image_data(job), "output_format": job.output_format})
+            self._json(200, job.reply())
 
         def _media_model(self, path: str, req: dict) -> bool:
             """Answer a load or an unload that names an image or video model; False for a request about another. Any

@@ -348,6 +348,8 @@ window.BASALT_LOCALES.ar = {
   "topbar.factGpus": "GPU",
   "topbar.factKv": "KV",
   "topbar.factSlots": "خانات",
+  "topbar.factMakesImages": "ينشئ الصور",
+  "topbar.factMakesVideos": "ينشئ الفيديو",
   "topbar.factVideo": "فيديو",
   "topbar.factVision": "صور",
   "topbar.address": "العنوان",

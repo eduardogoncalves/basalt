@@ -348,6 +348,8 @@ window.BASALT_LOCALES.ru = {
   "topbar.factGpus": "GPU",
   "topbar.factKv": "KV",
   "topbar.factSlots": "слотов",
+  "topbar.factMakesImages": "создаёт изображения",
+  "topbar.factMakesVideos": "создаёт видео",
   "topbar.factVideo": "видео",
   "topbar.factVision": "зрение",
   "topbar.address": "Адрес",

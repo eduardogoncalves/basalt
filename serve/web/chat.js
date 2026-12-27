@@ -369,7 +369,7 @@ const BTChat = typeof document === "undefined" ? null : (function () {
   let sending = "";       // the model a reply under way goes to: every round of it names this one, whatever loads meanwhile
   let picking = false;    // the header's model menu is open
   // with several loaded, the models the chat can talk to: every loaded one, asleep included (a request wakes it), none parked in RAM
-  const choices = () => { const M = BTBar.snapshot(); return M ? (M.models || []).filter(m => m.status.value === "loaded" && m.parked_mib == null) : []; };
+  const choices = () => { const M = BTBar.snapshot(); return M ? (M.models || []).filter(m => m.status.value === "loaded" && m.parked_mib == null && ((m.architecture || {}).output_modalities || ["text"]).includes("text")) : []; };
   // the model the chat sends to: the one picked while it stays loaded, else the first loaded and awake
   const target = () => (S.pick && choices().some(m => m.id === S.pick) ? S.pick : BTBar.model());
   // the top bar's sleep icon, lit as on its model rows: an asleep model's mark (the row's label says it)

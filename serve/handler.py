@@ -457,7 +457,7 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
                     return
                 q = parse_qs(urlsplit(self.path).query)
                 rid = (q.get("id") or [None])[0]
-                data = gather(router.services, rid)
+                data = gather(router.monitored, rid)
                 if rid is not None and data is None:
                     return self._json(404, {"error": {"message": "request not found"}})
                 return self._json(200, data)
@@ -600,7 +600,7 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
             if path in ("/unload", "/load", "/api/monitor/clear") and not self._control_body():
                 return
             if path == "/api/monitor/clear":
-                return self._json(200, clear_monitor(router.services))
+                return self._json(200, clear_monitor(router.monitored))
             if path == "/unload":                            # unload between requests
                 try:
                     r = router.unload(router.shown())

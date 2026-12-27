@@ -12,6 +12,11 @@ LIVE_ORDER = ("generating", "reading", "loading", "idle", "asleep", "unloaded") 
 class RouterStatus:
     """Router's reports: slot rows, metrics and the Prometheus snapshot; Router supplies the queue, pools and services."""
 
+    @property
+    def monitored(self) -> list:
+        """The models whose requests the Requests page lists."""
+        return self.services
+
     def _slot_offsets(self, svc):
         offsets = {}
         start = 0

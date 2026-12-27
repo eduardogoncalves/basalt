@@ -348,6 +348,8 @@ window.BASALT_LOCALES.zh = {
   "topbar.factGpus": "GPU",
   "topbar.factKv": "KV",
   "topbar.factSlots": "槽位",
+  "topbar.factMakesImages": "生成图片",
+  "topbar.factMakesVideos": "生成视频",
   "topbar.factVideo": "视频",
   "topbar.factVision": "视觉",
   "topbar.address": "地址",

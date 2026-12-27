@@ -158,4 +158,7 @@ arrives meanwhile waits for it, and goes before the generations still queued beh
   RAM must hold the image or video model.
 - With [`max-loaded-models`](models.md#several-models-loaded-at-once), models on different cards (`gpu`) stay loaded together.
 - `/v1/load` and `/v1/unload` take these models' names; `/sleep` and `/pause` hold them too. `/v1/models` lists them,
-  with `image` or `video` under `architecture.output_modalities`. The [console](../console.md) shows the chat models.
+  with `image` or `video` under `architecture.output_modalities`.
+- The [console](../console.md) has them in its model menu, and their jobs in its queue and its requests. The Requests page
+  shows each request, its progress and where its files are, with a picture given as its size. The speeds, the slots and the
+  experts are the chat model's.

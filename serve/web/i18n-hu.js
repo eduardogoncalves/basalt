@@ -348,6 +348,8 @@ window.BASALT_LOCALES.hu = {
   "topbar.factGpus": "GPU-k",
   "topbar.factKv": "KV",
   "topbar.factSlots": "slot",
+  "topbar.factMakesImages": "képeket készít",
+  "topbar.factMakesVideos": "videókat készít",
   "topbar.factVideo": "videó",
   "topbar.factVision": "látás",
   "topbar.address": "Cím",

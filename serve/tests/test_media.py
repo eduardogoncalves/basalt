@@ -298,10 +298,50 @@ class Turns(MediaBase):
     def test_the_status_routes_stay_the_chat_models(self):
         self.ask("POST", "/v1/load", {"model": "pics"})
         self.assertEqual(self.ask("GET", "/health")[1]["model"], "A")
-        self.assertEqual([m["id"] for m in self.ask("GET", "/metrics")[1]["models"]], ["A"])
         for path in ("/v1/status", "/props?model=A", "/slots", "/status"):
             self.assertIn(self.ask("GET", path)[0], (200, 503), path)
         self.assertEqual(self.ask("GET", "/metrics?format=prometheus")[0], 200)
+
+    def state(self):
+        """What the console is sent."""
+        return self.router.metrics(self.router.shown(), include_slots=True, combined=True)
+
+    def requests(self):
+        return self.ask("GET", "/api/monitor")[1]["requests"]
+
+    def test_the_console_shows_a_generation_and_the_jobs_behind_it(self):
+        self.assertEqual(self.state()["live"]["queue"], [])
+        running, behind = self.video(prompt="hold"), self.video(prompt="hold")
+        self.ask("POST", "/v1/images/generations", {"model": "pics", "prompt": "hold", "async": True})
+        self.wait_until(lambda: self.seen("vid_gen"))
+        state = self.state()
+        rows = {m["id"]: m for m in state["models"]}
+        self.assertEqual([(rows[n].get("running"), rows[n].get("queued")) for n in ("clips", "pics")], [(1, 1), (0, 1)])
+        self.assertEqual(sorted((q["api"], q["model"]) for q in state["live"]["queue"]), [("Images", "pics"), ("Videos", "clips")])
+        self.assertEqual(state["live"]["queued"], 2)
+        run = {m["model"]: m for m in state["live"]["models"]}["clips"]
+        self.assertEqual((run["state"], run["elapsed_s"] >= 0), ("generating", True))
+        self.assertEqual(sorted(r["state"] for r in self.requests()), ["generating", "queued", "queued"])
+        for video in (behind, running):
+            self.ask("DELETE", f"/v1/videos/{video['id']}")
+        self.wait_until(lambda: self.state()["live"]["queued"] == 0)
+        self.assertEqual({r["finish"] for r in self.state()["loaded_requests"] if r["model"] == "clips"}, {"cancelled"})
+
+    def test_a_request_is_recorded_with_its_result(self):
+        big = base64.b64encode(b"\x89PNG" + bytes(9000)).decode()
+        self.ask("POST", "/v1/images/edits", {"model": "pics", "prompt": "a hat", "image": big, "response_format": "url"})
+        self.ask("POST", "/v1/images/generations", {"model": "pics", "prompt": "a cat"})
+        self.ask("POST", "/v1/images/generations", {"model": "pics", "prompt": "a cat", "size": "big"})
+        self.wait_until(lambda: all(r["finished_at"] for r in self.requests()))
+        wrong, plain, edit = [self.ask("GET", f"/api/monitor?id={r['id']}")[1] for r in self.requests()]
+        self.assertEqual((wrong["state"], wrong["http_status"], "size" in wrong["error"]["message"]), ("error", 400, True))
+        self.assertEqual((plain["state"], plain["path"], plain["output"]), ("completed", "/v1/images/generations", "png (b64_json)"))
+        self.assertIn("KB]", json.loads(edit["input"])["image"])
+        self.assertIn("/v1/media/", edit["output"])
+        self.assertEqual(json.loads(edit["response"])["data"][0]["url"], edit["output"])
+        self.assertEqual([r["finish"] for r in self.state()["loaded_requests"]], ["stop", "stop"])
+        self.assertEqual(self.ask("POST", "/api/monitor/clear", {})[1], {"remaining": 0})
+        self.assertEqual(self.requests(), [])
 
     def test_a_held_card_and_a_pause_refuse_generations(self):
         self.ask("POST", "/v1/load", {"model": "pics"})
@@ -336,7 +376,7 @@ class SeparateCards(MediaBase):
         self.ask("POST", "/v1/load", {"model": "pics"})
         self.assertTrue(self.engines["A"].alive() and self.media["pics"].loaded())
         live = self.ask("GET", "/metrics")[1]["live"]
-        self.assertEqual([m["model"] for m in live["models"]], ["A"])
+        self.assertEqual([m["model"] for m in live["models"]], ["A", "pics"])
         self.assertEqual(self.router.telemetry_extra()["tok_s"] or 0, 0)
 
 

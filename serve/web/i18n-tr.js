@@ -348,6 +348,8 @@ window.BASALT_LOCALES.tr = {
   "topbar.factGpus": "GPU",
   "topbar.factKv": "KV",
   "topbar.factSlots": "slot",
+  "topbar.factMakesImages": "görsel üretir",
+  "topbar.factMakesVideos": "video üretir",
   "topbar.factVideo": "video",
   "topbar.factVision": "vision",
   "topbar.address": "Adres",

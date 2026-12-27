@@ -348,6 +348,8 @@ window.BASALT_LOCALES.ko = {
   "topbar.factGpus": "GPU",
   "topbar.factKv": "KV",
   "topbar.factSlots": "슬롯",
+  "topbar.factMakesImages": "이미지 생성",
+  "topbar.factMakesVideos": "동영상 생성",
   "topbar.factVideo": "비디오",
   "topbar.factVision": "비전",
   "topbar.address": "주소",

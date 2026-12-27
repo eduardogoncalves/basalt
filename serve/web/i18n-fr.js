@@ -348,6 +348,8 @@ window.BASALT_LOCALES.fr = {
   "topbar.factGpus": "GPU",
   "topbar.factKv": "KV",
   "topbar.factSlots": "slots",
+  "topbar.factMakesImages": "crée des images",
+  "topbar.factMakesVideos": "crée des vidéos",
   "topbar.factVideo": "vidéo",
   "topbar.factVision": "vision",
   "topbar.address": "Adresse",

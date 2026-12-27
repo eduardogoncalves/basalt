@@ -13,8 +13,10 @@ import time
 from serve.engine.errors import EngineDied, EngineStuck, GpuBusy, QueueFull, ServerPaused
 from serve.media.config import MediaModel
 from serve.media.fields import Generation
+from serve.media.monitor import MediaMonitor
 from serve.media.process import CAPABILITIES, SdServer
 from serve.media.store import MediaStore
+from serve.service_core import REQUESTS_SHOWN
 
 POLL_S = 1.0                            # how often a running generation is looked at
 FINISHED_KEPT_S = 600.0                 # how long a finished job is remembered; a stored video does not need it
@@ -35,10 +37,13 @@ class JobRefused(Exception):
 class Job:
     """One generation, from the request to its result."""
 
-    def __init__(self, model: str, ask: Generation, links: bool = False):
+    def __init__(self, model: str, ask: Generation, links: bool = False, *, path: str = "", base: str = ""):
         self.stem = secrets.token_hex(16)               # a video's file has the same name
         self.id = f"{'img' if ask.kind == 'image' else 'video'}_{self.stem}"
         self.model, self.ask, self.links = model, ask, links
+        self.path, self.base = path, base               # the request's route, and the start of its files' links
+        self.record: dict | None = None                 # its entry on the Requests page
+        self.started: float | None = None               # when its generation began
         self.status, self.progress = QUEUED, 0
         self.created, self.finished = int(time.time()), None
         self.error: JobRefused | None = None
@@ -58,6 +63,23 @@ class Job:
 
     def error_body(self) -> dict | None:
         return {"code": self.error.code, "message": str(self.error)} if self.error else None
+
+    def reply(self) -> dict:
+        """What the client is told of the job's end."""
+        if self.error:
+            return {"error": {"message": str(self.error), "code": self.error.code}}
+        if self.ask.kind == "video":
+            return self.video()
+        return {"created": self.finished, "output_format": self.output_format,
+                "data": [{"url": self.base + x["file"]} if "file" in x else x for x in self.images]}
+
+    def results(self) -> str:
+        """Where the results are, one line each."""
+        if self.error:
+            return ""
+        if self.ask.kind == "video":
+            return self.base + self.file
+        return "\n".join(self.base + x["file"] if "file" in x else f"{self.output_format} (b64_json)" for x in self.images)
 
     def video(self) -> dict:
         """OpenAI's video object."""
@@ -87,8 +109,11 @@ class MediaService:
         self.pending: collections.deque[Job] = collections.deque()
         self.worker: threading.Thread | None = None
         self.stopping = False
-        # what Router's reports of several loaded models read of each; a generation has no tokens to report
-        self.status_lock, self.history = threading.Lock(), []
+        # what the console and the Requests page read of each model; a generation has no tokens to report
+        self.status_lock = threading.Lock()
+        self.history: collections.deque[dict] = collections.deque(maxlen=REQUESTS_SHOWN)
+        self.monitor = MediaMonitor(self)
+        self.running: Job | None = None                 # the job whose generation runs
 
     # --- the router's side
 
@@ -126,9 +151,22 @@ class MediaService:
         return "awake"
 
     def run_state(self) -> dict:
-        state = "loading" if self.loading else "unloaded" if not self.loaded() else "idle"
-        return {"state": state, "prompt_tokens": None, "generated": None, "elapsed_s": None, "tok_s": None, "phase": None,
-                "prefill_tok_s_mean": None}
+        job = self.running
+        state = "generating" if job else "loading" if self.loading else "unloaded" if not self.loaded() else "idle"
+        return {"state": state, "prompt_tokens": None, "generated": None, "tok_s": None, "phase": None,
+                "elapsed_s": round(time.time() - job.started, 1) if job else None, "prefill_tok_s_mean": None}
+
+    @property
+    def live_reqs(self) -> dict:
+        """The jobs that have not ended, by id."""
+        with self.cv:
+            return {j.id: j for j in self.jobs.values() if not j.done.is_set()}
+
+    def waiting(self) -> list[dict]:
+        """The console's queue rows of the jobs whose generation has not begun."""
+        now = time.time()
+        return [{"api": f"{j.ask.kind}s".capitalize(), "model": self.model, "prompt_tokens": None,
+                 "waited_s": round(max(0.0, now - j.created), 1)} for j in self.live_reqs.values() if j.status == QUEUED]
 
     def telemetry_extra(self) -> dict:
         return {"tok_s": None, "slot_tok_s": []}
@@ -186,9 +224,22 @@ class MediaService:
         job.cancelled.set()
         with self.cv:
             self.jobs.pop(job.id, None)
-            if job in self.pending:
+            waited = job in self.pending
+            if waited:
                 self.pending.remove(job)
-                job.end(JobRefused(409, "cancelled", "the generation was cancelled"))
+        if waited:
+            self._end(job, JobRefused(409, "cancelled", "the generation was cancelled"))
+
+    def _end(self, job: Job, error: JobRefused | None) -> None:
+        """End a job, and add it to the console's requests. Never with `cv` held: the monitor reads `live_reqs`."""
+        job.end(error)
+        finish = "stop" if not error else "cancelled" if error.code == "cancelled" else "error"
+        with self.status_lock:
+            self.history.append({"id": job.id[:12], "path": job.path, "slot": None, "time": job.created,
+                                 "duration_s": round(time.time() - (job.started or job.created), 1), "finish": finish,
+                                 "prompt_tokens": None, "output_tokens": None, "decode_tok_s": None})
+        if job.record is not None:
+            self.monitor.close(job.record, error.status if error else 200, job.reply(), job.results())
 
     def _forget_old(self) -> None:
         now = time.time()
@@ -208,17 +259,19 @@ class MediaService:
             with self.cv:
                 idle = self.idle_unload if self.idle_unload and self.loaded() else None
                 self.cv.wait_for(lambda: self.pending or self.stopping, idle)
+                left = list(self.pending) if self.stopping else []
                 if self.stopping:
-                    for job in self.pending:
-                        job.end(JobRefused(503, "server_error", "the server is stopping"))
                     self.pending.clear()
-                    return
                 job = self.pending.popleft() if self.pending else None
+            for waited in left:
+                self._end(waited, JobRefused(503, "server_error", "the server is stopping"))
+            if self.stopping and job is None:
+                return
             if job is None:
                 if self.router.unload(self, idle_for=self.idle_unload) == "unloaded":
                     print(f"[server] unloaded {self.model}: idle {self.idle_unload:g} s", flush=True)
                 continue
-            job.end(self._work(job))
+            self._end(job, self._work(job))
             self.last_request_at = time.time()
 
     def _work(self, job: Job) -> JobRefused | None:
@@ -228,7 +281,9 @@ class MediaService:
             while not self.router.wait(turn, POLL_S):
                 self._check(job)
             self._check(job)
-            job.status = RUNNING
+            job.started = time.time()
+            job.status, self.running = RUNNING, job
+            self._show(job)
             if not self.loaded():                       # ended by itself, or by POST /sleep, since the turn's load
                 self.load()
             self._generate(job)
@@ -243,6 +298,7 @@ class MediaService:
         else:
             error = None
         finally:
+            self.running = None
             self.router.leave(turn)
         print(f"[server] {self.model}: {job.ask.kind} {f'failed ({error})' if error else 'done'} in {time.time() - t:.1f} s",
               flush=True)
@@ -317,11 +373,15 @@ class MediaService:
                              str(error.get("message") or f"sd-server ended the job as {state['status']}"))
         self._collect(job, path, state.get("result") or {})
 
-    @staticmethod
-    def _note_progress(job: Job, progress: dict) -> None:
+    def _show(self, job: Job) -> None:
+        if job.record is not None:
+            self.monitor.note(job.record, job.progress)
+
+    def _note_progress(self, job: Job, progress: dict) -> None:
         if progress.get("stage") == "sampling" and progress.get("total"):
             low, high = SAMPLING_SPAN
             job.progress = max(job.progress, low + int((high - low) * (progress.get("completed") or 0) / progress["total"]))
+            self._show(job)
 
     def _collect(self, job: Job, path: str, result: dict) -> None:
         job.output_format = result.get("output_format")
