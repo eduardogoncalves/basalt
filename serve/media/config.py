@@ -1,0 +1,169 @@
+"""The config file's "media" section: the image and video models that `sd-server` runs.
+
+    "media": {
+      "sd-server": "bin/sd-server.exe",            default: sd-server beside the engine binary
+      "dir": "media", "base-url": "", "ttl": 0,    where files go, the links' base, seconds a file is kept (0: for good)
+      "models": [{"alias": "h3-video", "model": "h3.gguf", "vae": "vae.safetensors", "llm": "qwen.gguf", "offload-to-cpu": true}]
+    }
+
+A model entry's own keys are `alias`, `model`, `gpu`, `idle-unload` and `sd-args`. Every other key is a flag of sd-server,
+spelled as sd-server spells it: true is a bare flag, false leaves it out, anything else is the flag's value. This server
+keeps no list of them, so a new sd-server's flags work; sd-server names the ones it does not know when it starts.
+"""
+from __future__ import annotations
+
+import math
+import os
+import shlex
+from dataclasses import dataclass, field
+from pathlib import Path
+
+SECTION_KEYS = ("sd-server", "dir", "base-url", "ttl", "models")
+# sd-server's own spelling of the flags it writes with an underscore
+UNDERSCORED = {"clip-l": "clip_l", "clip-g": "clip_g", "clip-vision": "clip_vision", "llm-vision": "llm_vision"}
+# with one of these beside it, `model` is the diffusion model alone and not a whole checkpoint
+COMPANIONS = frozenset({"vae", "taesd", "tae", "clip_l", "clip_g", "clip_vision", "t5xxl", "llm", "llm_vision"})
+# the flags that name a file or a folder: relative to the config file, and checked when the server starts
+PATH_FLAGS = COMPANIONS | {
+    "model", "diffusion-model", "high-noise-diffusion-model", "uncond-diffusion-model", "audio-vae", "audio-encoder",
+    "embeddings-connectors", "tokenizer", "control-net", "upscale-model", "ip-adapter", "motion-module", "photo-maker",
+    "pulid-weights", "ad-model", "lora-model-dir", "embd-dir", "hires-upscalers-dir"}
+LISTEN_FLAGS = ("-l", "--listen-ip", "--listen-port")       # the address is this server's to choose
+
+
+@dataclass
+class MediaModel:
+    name: str
+    args: list[str]                                         # sd-server's command line, without its address
+    gpu: int = 0
+    idle_unload: float = 0
+    files: list[tuple[str, str]] = field(default_factory=list)      # (flag, path) of every file and folder it names
+
+
+@dataclass
+class MediaConfig:
+    models: list[MediaModel]
+    exe: str | None = None
+    folder: str = "media"
+    base_url: str = ""
+    ttl: float = 0
+
+
+def split_args(text: str) -> list[str]:
+    """`sd-args` as words: single and double quotes group, and a backslash is itself (Windows paths)."""
+    lexer = shlex.shlex(text, posix=True)
+    lexer.whitespace_split, lexer.commenters, lexer.escape = True, "", ""
+    try:
+        return list(lexer)
+    except ValueError:
+        raise ValueError("a quote is not closed") from None
+
+
+def _seconds(where: str, value) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        raise ValueError(f"{where}: a number of seconds, 0 or more")
+    return value
+
+
+def _text(where: str, value) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{where}: expected a string")
+    return value
+
+
+def _flag_words(where: str, name: str, value) -> list[str]:
+    if isinstance(value, bool):
+        return [f"--{name}"] if value else []
+    if not isinstance(value, (str, int, float)):
+        raise ValueError(f"{where}: a string, a number, or true/false for a switch")
+    return [f"--{name}", str(value)]
+
+
+def _model(where: str, entry, here: Path) -> MediaModel:
+    if not isinstance(entry, dict):
+        raise ValueError(f"{where}: expected an object")
+    flags: dict[str, object] = {}
+    files: list[tuple[str, str]] = []
+    alias, gpu, idle, extra = None, 0, 0.0, []
+    for key, value in entry.items():
+        name = str(key).strip().removeprefix("--")
+        name = UNDERSCORED.get(name, name)
+        at = f"{where}.{key}"
+        if name == "alias":
+            alias = _text(at, value)
+        elif name == "gpu":
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"{at}: one card's number")
+            gpu = value
+        elif name == "idle-unload":
+            idle = _seconds(at, value)
+        elif name == "sd-args":
+            if not isinstance(value, str):
+                raise ValueError(f"{at}: expected a string")
+            try:
+                extra = split_args(value)
+            except ValueError as e:
+                raise ValueError(f"{at}: {e}") from None
+        else:
+            if name in PATH_FLAGS:
+                value = str(here / os.path.expanduser(_text(at, value)))
+                files.append((name, value))
+            flags[name] = value
+        if f"--{name}" in LISTEN_FLAGS or name == "sd-args" and any(w.split("=")[0] in LISTEN_FLAGS for w in extra):
+            raise ValueError(f"{at}: this server chooses sd-server's address")
+    if "model" not in flags and "diffusion-model" not in flags:
+        raise ValueError(f'{where}: "model" names the model file')
+    args: list[str] = []
+    for name, value in flags.items():
+        if name == "model" and "diffusion-model" not in flags and COMPANIONS & flags.keys():
+            name = "diffusion-model"
+        args += _flag_words(f"{where}.{name}", name, value)
+    main = str(flags.get("model") or flags["diffusion-model"])
+    return MediaModel(alias or Path(main).name, args + extra, gpu, idle, files)
+
+
+def media_config(section, here: Path) -> MediaConfig | None:
+    """The "media" section as settings, paths relative to `here`; None without one. ValueError names the wrong setting."""
+    if section is None:
+        return None
+    if not isinstance(section, dict):
+        raise ValueError('"media" must be an object')
+    for key in section:
+        if key not in SECTION_KEYS:
+            raise ValueError(f"media.{key}: not a media setting (sd-server's flags go in a model entry)")
+    entries = section.get("models")
+    if not isinstance(entries, list) or not entries:
+        raise ValueError('media.models: a list of at least one {"alias": NAME, "model": FILE, ...}')
+    models = [_model(f"media.models[{i}]", entry, here) for i, entry in enumerate(entries)]
+    seen: set[str] = set()
+    for i, model in enumerate(models):
+        if model.name in seen:
+            raise ValueError(f"media.models[{i}]: {model.name!r} names two models: give each its own alias")
+        seen.add(model.name)
+    out = MediaConfig(models, folder=str(here / os.path.expanduser(_text("media.dir", section.get("dir", "media")))),
+                      ttl=_seconds("media.ttl", section.get("ttl", 0)))
+    if section.get("sd-server") is not None:
+        out.exe = str(here / os.path.expanduser(_text("media.sd-server", section["sd-server"])))
+    base = section.get("base-url", "")
+    if not isinstance(base, str) or base and not base.startswith(("http://", "https://")):
+        raise ValueError("media.base-url: an address that starts with http:// or https://")
+    out.base_url = base.rstrip("/")
+    return out
+
+
+def default_exe(engine_bin: str | None) -> str | None:
+    """sd-server beside the engine binary, where a release archive puts it."""
+    if not engine_bin:
+        return None
+    return str(Path(engine_bin).with_name("sd-server.exe" if os.name == "nt" else "sd-server"))
+
+
+def missing_files(config: MediaConfig) -> list[str]:
+    """One line for each file the section names that is not there."""
+    out = []
+    if not config.exe or not os.path.isfile(config.exe):
+        out.append(f'media: sd-server was not found at {config.exe} (the "sd-server" key of "media")')
+    for model in config.models:
+        out += [f"media model '{model.name}': no such file or folder: {path} (the \"{flag}\" key)"
+                for flag, path in model.files if not os.path.exists(path)]
+    return out

@@ -23,6 +23,25 @@ OWN_FORMS = {
     "kv-pool": {"anyOf": [{"const": True}, {"type": ["string", "integer"]}]},
 }
 
+# the image and video models (serve/media/config.py). sd-server has its own flags, so a model entry takes any other key
+SECONDS = {"type": "number", "minimum": 0}
+MEDIA = {
+    "description": "Image and video models, run by stable-diffusion.cpp's sd-server.",
+    "type": "object", "required": ["models"], "additionalProperties": False,
+    "properties": {
+        "sd-server": {"type": "string", "description": "The sd-server executable; beside the engine binary when left out."},
+        "dir": {"type": "string", "description": "The folder of finished videos and linked images (media)."},
+        "base-url": {"type": "string", "description": "The base of the links to files; the address of the request when left out."},
+        "ttl": {**SECONDS, "description": "Seconds a file is kept; 0 keeps it."},
+        "models": {"description": "One entry per model. A key not listed here is a flag of sd-server.", "type": "array",
+                   "minItems": 1, "items": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]},
+                   "properties": {
+                       "alias": {"type": "string", "description": "The name requests use; the file's name when left out."},
+                       "model": {"type": "string", "description": "The checkpoint, or the diffusion model alone beside a vae or a text encoder."},
+                       "gpu": {"type": "integer", "minimum": 0, "description": "The card it runs on (0)."},
+                       "idle-unload": {**SECONDS, "description": "Seconds without a generation before it is unloaded; 0 never."},
+                       "sd-args": {"type": "string", "description": "More flags of sd-server, as on a command line."}}}}}}
+
 
 def described(schema: dict, entry: dict, entries: dict) -> dict:
     """`schema` with the entry's text: its docs row, else its help (a flag another entry documents has that one's)."""
@@ -88,6 +107,7 @@ def schema(table: dict) -> dict:
             "models": {"description": "One entry per model; its settings win over engine's.", "type": "array", "minItems": 1,
                        "items": {"type": "object", "required": ["model"], "properties": scopes["model-entry"], "allOf": refs,
                                  "unevaluatedProperties": False}},
+            "media": MEDIA,
         },
         "$defs": {name: {"properties": properties} for name, properties in parts.items()},
     }

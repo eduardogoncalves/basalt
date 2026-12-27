@@ -23,7 +23,7 @@ from serve.config import (build_parser, check_engine_flags, check_engine_values,
 
 # a message that starts with the setting it is about: server.port, engine.kv, models[1].gpu, models[0]
 # or an option the command-line parser refused: argument --port: invalid int value: 'abc'
-WHERE = re.compile(r"((?:server|engine|models\[\d+\])(?:\.[^\s:]+)?): |argument (--[\w-]+): ")
+WHERE = re.compile(r"((?:server|engine|media|(?:media\.)?models\[\d+\])(?:\.[^\s:]+)?): |argument (--[\w-]+): ")
 
 
 def raising_parser() -> argparse.ArgumentParser:

@@ -95,6 +95,7 @@ def load_failure(name: str, e: Exception) -> Exception:
 
 
 class Router(RouterStatus):
+    media = ()                                          # the image and video models: MediaRouter's (serve/media/router.py)
     clock = staticmethod(time.time)                     # when a request arrived and how long it waited (tests set it)
 
     def __init__(self, services: list, cache_mib: int = 0, ram_floor_mib: int = 0, shared=None, registry=None, *, pools=None,
@@ -214,6 +215,11 @@ class Router(RouterStatus):
         return max(len(self.services), len(self.registry.slots) if self.registry else 0) > 1
 
     @property
+    def one_name(self) -> bool:
+        """Whether a chat request need not name its model: there is only one it can mean."""
+        return not self.multi
+
+    @property
     def registering(self) -> bool:
         return self.registry is not None and not self.registry.done
 
@@ -255,7 +261,7 @@ class Router(RouterStatus):
         """The service answering to `name`: a listed name or a model file's name. A request that names no model goes to
         the only one configured; with several configured it names nothing and the request is the caller's 404."""
         if name is None:
-            return None if self.multi else self.front
+            return self.front if self.one_name else None
         if isinstance(name, str):
             for svc in self.services:
                 if name in svc.served_names():

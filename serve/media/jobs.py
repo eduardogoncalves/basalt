@@ -1,0 +1,344 @@
+"""An image or video model as the router sees it, and its generations: one after the other, each holding a turn on the card.
+
+A generation is a job of sd-server's native API, so an image and a video take the same path: submit, follow, collect. The
+turn is the router's own, so a chat request that waits gets the card between two generations, as between two chats."""
+from __future__ import annotations
+
+import base64
+import collections
+import secrets
+import threading
+import time
+
+from serve.engine.errors import EngineDied, EngineStuck, GpuBusy, QueueFull, ServerPaused
+from serve.media.config import MediaModel
+from serve.media.fields import Generation
+from serve.media.process import CAPABILITIES, SdServer
+from serve.media.store import MediaStore
+
+POLL_S = 1.0                            # how often a running generation is looked at
+FINISHED_KEPT_S = 600.0                 # how long a finished job is remembered; a stored video does not need it
+QUEUED, RUNNING, COMPLETED, FAILED = "queued", "in_progress", "completed", "failed"
+MODES = {"image": "img_gen", "video": "vid_gen"}
+VIDEO_FORMATS = ("mp4", "webm")         # what browsers play, taken before whatever else sd-server offers
+SAMPLING_SPAN = (5, 90)                 # the share of a job's progress its sampling steps cover
+
+
+class JobRefused(Exception):
+    """A generation that ends without a result: the HTTP status, the error's code and its message."""
+
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status, self.code = status, code
+
+
+class Job:
+    """One generation, from the request to its result."""
+
+    def __init__(self, model: str, ask: Generation, links: bool = False):
+        self.stem = secrets.token_hex(16)               # a video's file has the same name
+        self.id = f"{'img' if ask.kind == 'image' else 'video'}_{self.stem}"
+        self.model, self.ask, self.links = model, ask, links
+        self.status, self.progress = QUEUED, 0
+        self.created, self.finished = int(time.time()), None
+        self.error: JobRefused | None = None
+        self.images: list[dict] = []                    # {"b64_json": ...}, or {"file": name} with `links`
+        self.output_format: str | None = None
+        self.file: str | None = None                    # a video's file in the store
+        self.size, self.seconds = ask.size, ask.seconds
+        self.cancelled = threading.Event()
+        self.done = threading.Event()
+
+    def end(self, error: JobRefused | None = None) -> None:
+        self.error, self.finished = error, int(time.time())
+        self.status = FAILED if error else COMPLETED
+        if not error:
+            self.progress = 100
+        self.done.set()
+
+    def error_body(self) -> dict | None:
+        return {"code": self.error.code, "message": str(self.error)} if self.error else None
+
+    def video(self) -> dict:
+        """OpenAI's video object."""
+        out = {"id": self.id, "object": "video", "model": self.model, "status": self.status, "progress": self.progress,
+               "created_at": self.created, "completed_at": self.finished, "expires_at": None, "size": self.size,
+               "seconds": f"{self.seconds:g}" if self.seconds else None, "prompt": self.ask.prompt,
+               "error": self.error_body()}
+        return {**out, "file": self.file} if self.file else out
+
+
+class MediaService:
+    """One image or video model: what Router asks of a Service, over an sd-server process."""
+    vision = vision_card = None
+    external_sleep = False                              # POST /sleep holds the card
+    loading, load_kind = False, "weights"
+
+    def __init__(self, spec: MediaModel, exe: str, store: MediaStore):
+        self.model, self.store = spec.name, store
+        self.engine = SdServer(spec.name, exe, spec.args, spec.gpu)
+        self.gpu_index, self.gpu_indices = spec.gpu, [spec.gpu]
+        self.idle_unload = spec.idle_unload
+        self.router = None                              # set by the router it joins
+        self.started_at, self.last_request_at = time.time(), None
+        self.facts: dict | None = None                  # sd-server's capabilities, from its last load
+        self.cv = threading.Condition()
+        self.jobs: collections.OrderedDict[str, Job] = collections.OrderedDict()
+        self.pending: collections.deque[Job] = collections.deque()
+        self.worker: threading.Thread | None = None
+        self.stopping = False
+        # what Router's reports of several loaded models read of each; a generation has no tokens to report
+        self.status_lock, self.history = threading.Lock(), []
+
+    # --- the router's side
+
+    def served_names(self) -> list[str]:
+        return [self.model]
+
+    def loaded(self) -> bool:
+        return self.engine.alive()
+
+    def load(self) -> None:
+        self.engine.start()
+        status, facts = self.engine.json("GET", CAPABILITIES)
+        if status != 200:
+            raise EngineDied(f"sd-server gave no capabilities: {facts.get('error')}")
+        self.facts = facts
+
+    def swap_out(self) -> None:
+        """Another model needs the card. The process ends whole: these weights are not worth the RAM asleep."""
+        self.engine.unload()
+
+    def unload(self, idle_for: float | None = None) -> str:
+        if not self.loaded():
+            return "not loaded"
+        self.engine.unload()
+        return "unloaded"
+
+    def sleep(self, external: bool = False) -> str:
+        """The card is asked for: an sd-server has no sleep of its own, so it ends and the next turn starts it."""
+        self.engine.unload()
+        self.external_sleep = external
+        return "asleep"
+
+    def wake(self) -> str:
+        self.external_sleep = False
+        return "awake"
+
+    def run_state(self) -> dict:
+        state = "loading" if self.loading else "unloaded" if not self.loaded() else "idle"
+        return {"state": state, "prompt_tokens": None, "generated": None, "elapsed_s": None, "tok_s": None, "phase": None,
+                "prefill_tok_s_mean": None}
+
+    def telemetry_extra(self) -> dict:
+        return {"tok_s": None, "slot_tok_s": []}
+
+    def vram(self, reserve_mib) -> dict:
+        raise ValueError("an image or video model has no VRAM reserve: sd-server's own flags size it")
+
+    def clear_cache(self) -> dict:
+        return {}
+
+    def modes(self) -> list[str]:
+        """What the model makes; both until its first load says."""
+        supported = (self.facts or {}).get("supported_modes")
+        return [kind for kind, mode in MODES.items() if supported is None or mode in supported]
+
+    def model_entry(self) -> dict:
+        """This model's row in /v1/models."""
+        return {"id": self.model, "object": "model", "created": int(self.started_at), "owned_by": "basalt",
+                "source": "preset",
+                "status": {"value": "loading" if self.loading else "loaded" if self.loaded() else "unloaded"},
+                "asleep": False,
+                "architecture": {"input_modalities": ["text", "image"], "output_modalities": self.modes()}}
+
+    # --- the requests' side
+
+    def submit(self, job: Job) -> Job:
+        with self.cv:
+            if self.stopping:
+                raise EngineDied("the server is stopping")
+            self._forget_old()
+            self.jobs[job.id] = job
+            self.pending.append(job)
+            if self.worker is None:
+                self.worker = threading.Thread(target=self._run, daemon=True, name=f"media {self.model}")
+                self.worker.start()
+            self.cv.notify_all()
+        return job
+
+    def job(self, job_id: str) -> Job | None:
+        with self.cv:
+            self._forget_old()
+            return self.jobs.get(job_id)
+
+    def listed(self, kind: str) -> list[Job]:
+        with self.cv:
+            self._forget_old()
+            return [j for j in self.jobs.values() if j.ask.kind == kind]
+
+    def forget(self, job: Job) -> None:
+        """Drop a job, ending it when it has not ended."""
+        job.cancelled.set()
+        with self.cv:
+            self.jobs.pop(job.id, None)
+            if job in self.pending:
+                self.pending.remove(job)
+                job.end(JobRefused(409, "cancelled", "the generation was cancelled"))
+
+    def _forget_old(self) -> None:
+        now = time.time()
+        for job in [j for j in self.jobs.values() if j.finished and now - j.finished > FINISHED_KEPT_S]:
+            del self.jobs[job.id]
+
+    def stop(self) -> None:
+        with self.cv:
+            self.stopping = True
+            self.cv.notify_all()
+        self.engine.close()
+
+    # --- the worker
+
+    def _run(self) -> None:
+        while True:
+            with self.cv:
+                idle = self.idle_unload if self.idle_unload and self.loaded() else None
+                self.cv.wait_for(lambda: self.pending or self.stopping, idle)
+                if self.stopping:
+                    for job in self.pending:
+                        job.end(JobRefused(503, "server_error", "the server is stopping"))
+                    self.pending.clear()
+                    return
+                job = self.pending.popleft() if self.pending else None
+            if job is None:
+                if self.router.unload(self, idle_for=self.idle_unload) == "unloaded":
+                    print(f"[server] unloaded {self.model}: idle {self.idle_unload:g} s", flush=True)
+                continue
+            job.end(self._work(job))
+            self.last_request_at = time.time()
+
+    def _work(self, job: Job) -> JobRefused | None:
+        """Take a turn and run `job` in it; why it failed, or None."""
+        turn, t = self.router.join(self), time.time()
+        try:
+            while not self.router.wait(turn, POLL_S):
+                self._check(job)
+            self._check(job)
+            job.status = RUNNING
+            if not self.loaded():                       # ended by itself, or by POST /sleep, since the turn's load
+                self.load()
+            self._generate(job)
+        except JobRefused as e:
+            error = e
+        except QueueFull as e:
+            error = JobRefused(429, "rate_limit_exceeded", str(e))
+        except (EngineDied, EngineStuck, GpuBusy, ServerPaused) as e:
+            error = JobRefused(503, "server_error", str(e))
+        except Exception as e:  # noqa: BLE001 - one job's failure must not end the worker
+            error = JobRefused(500, "server_error", f"{type(e).__name__}: {e}")
+        else:
+            error = None
+        finally:
+            self.router.leave(turn)
+        print(f"[server] {self.model}: {job.ask.kind} {f'failed ({error})' if error else 'done'} in {time.time() - t:.1f} s",
+              flush=True)
+        return error
+
+    @staticmethod
+    def _check(job: Job) -> None:
+        if job.cancelled.is_set():
+            raise JobRefused(409, "cancelled", "the generation was cancelled")
+
+    def _body(self, job: Job) -> dict:
+        """The native request, completed with what only the loaded model says."""
+        ask, facts, mode = job.ask, self.facts or {}, MODES[job.ask.kind]
+        if ask.kind not in self.modes():
+            raise JobRefused(400, "invalid_request", f"{self.model} does not make {ask.kind}s")
+        body = dict(ask.native)
+        if ask.lora:
+            body["lora"] = [{**entry, "path": self._lora_path(entry["path"], facts.get("loras") or [])}
+                            for entry in ask.lora]
+        if ask.kind == "video":
+            defaults = (facts.get("defaults_by_mode") or {}).get(mode) or {}
+            offered = (facts.get("output_formats_by_mode") or {}).get(mode) or []
+            if "output_format" not in body and offered:
+                body["output_format"] = next((f for f in VIDEO_FORMATS if f in offered), offered[0])
+            fps = body.get("fps") or defaults.get("fps")
+            if ask.seconds and fps:
+                body["video_frames"] = max(1, round(ask.seconds * fps))
+            if not job.size and (defaults.get("width") or 0) > 0 and (defaults.get("height") or 0) > 0:
+                job.size = f"{defaults['width']}x{defaults['height']}"
+        return body
+
+    @staticmethod
+    def _lora_path(asked: str, offered: list[dict]) -> str:
+        """The path sd-server lists for a LoRA asked for by path, file name or name without its extension."""
+        def plain(path) -> str:
+            return str(path or "").replace("\\", "/")
+        want = plain(asked)
+        for match in (lambda p: p == want, lambda p: p.rsplit("/", 1)[-1] == want,
+                      lambda p: p.rsplit("/", 1)[-1].rsplit(".", 1)[0] == want):
+            found = [x["path"] for x in offered if match(plain(x.get("path")))]
+            if len(found) == 1:
+                return found[0]
+            if found:
+                raise JobRefused(400, "invalid_request", f"lora: {asked!r} is more than one file: {', '.join(found)}")
+        names = ", ".join(plain(x.get("path")) for x in offered)
+        raise JobRefused(400, "invalid_request", f"lora: no file {asked!r} " + (
+            f"in the LoRA folder, which has: {names}" if names else
+            "(the model's \"lora-model-dir\" is not set or holds no LoRA)"))
+
+    def _generate(self, job: Job) -> None:
+        status, reply = self.engine.json("POST", f"/sdcpp/v1/{MODES[job.ask.kind]}", self._body(job))
+        if status >= 400:
+            raise JobRefused(status if status < 500 else 502, "invalid_request" if status < 500 else "server_error",
+                             str(reply.get("error")))
+        sd_id, asked_to_stop = reply.get("id"), False
+        path = f"/sdcpp/v1/jobs/{sd_id}"
+        while True:
+            status, state = self.engine.json("GET", path)
+            if status >= 400:
+                raise JobRefused(502, "server_error", f"sd-server lost the job: {state.get('error')}")
+            if state.get("status") not in ("queued", "generating"):
+                break
+            if job.cancelled.is_set() and not asked_to_stop:
+                self.engine.request("POST", f"{path}/cancel")       # it ends at the next step; the card is busy until then
+                asked_to_stop = True
+            self._note_progress(job, state.get("progress") or {})
+            time.sleep(POLL_S)
+        self._check(job)
+        if state["status"] != "completed":
+            error = state.get("error") or {}
+            raise JobRefused(500, str(error.get("code") or "generation_failed"),
+                             str(error.get("message") or f"sd-server ended the job as {state['status']}"))
+        self._collect(job, path, state.get("result") or {})
+
+    @staticmethod
+    def _note_progress(job: Job, progress: dict) -> None:
+        if progress.get("stage") == "sampling" and progress.get("total"):
+            low, high = SAMPLING_SPAN
+            job.progress = max(job.progress, low + int((high - low) * (progress.get("completed") or 0) / progress["total"]))
+
+    def _collect(self, job: Job, path: str, result: dict) -> None:
+        job.output_format = result.get("output_format")
+        if job.ask.kind == "image":
+            job.images = [{"b64_json": x["b64_json"]} for x in result.get("images") or []]
+            if job.links:
+                job.images = [{"file": self.store.save(base64.b64decode(x["b64_json"]), job.output_format or "png")}
+                              for x in job.images]
+            return
+        if result.get("media_url"):
+            status, data = self.engine.request("GET", f"{path}/media")
+            if status != 200:
+                raise JobRefused(502, "server_error", "sd-server did not hand over the finished video")
+        else:
+            data = base64.b64decode(result.get("b64_json") or "")
+        fps, frames = result.get("fps"), result.get("frame_count")
+        if fps and frames:
+            job.seconds = round(frames / fps, 2)
+        extension = str(job.output_format or "webm").removesuffix("_raw")
+        # the stored object is the finished one, as the API gives it once the job is forgotten
+        whole = {**job.video(), "status": COMPLETED, "progress": 100, "completed_at": int(time.time())}
+        job.file = self.store.save_video(data, extension, job.stem, whole)
+        if job.cancelled.is_set():                      # deleted while its file was being written
+            self.store.delete_video(job.stem)

@@ -299,7 +299,7 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
             else:
                 return
             self.send_header("Access-Control-Allow-Origin", allow)
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
             # echo the requested headers: "*" does not cover Authorization
             asked = (self.headers.get("Access-Control-Request-Headers") or "").strip()
             if not asked or len(asked) > 4096 or not _CORS_HEADER_RE.fullmatch(asked):
@@ -628,7 +628,7 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
                 return
             try:
                 body_limit = CONTROL_BODY_MAX if own_what is not None else None
-                req = json.loads(self._body(body_limit) or b"{}")
+                req = json.loads(self._routed(path, self._body(body_limit)) or b"{}")
                 if not isinstance(req, dict):
                     raise ValueError("send a JSON object")
                 if path in ("/api/salty/propose", "/api/salty/save"):
@@ -786,7 +786,7 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
                     "/api/extra/generate/stream", "/api/extra/tokencount")
                 router.await_model(requested)                # a model still being registered is waited for, bounded
                 self.svc = router.shown() if raw_model_optional else router.service_for(requested)
-                if self.svc is None and not router.multi and isinstance(requested, str) and requested.strip():
+                if self.svc is None and router.one_name and isinstance(requested, str) and requested.strip():
                     # One model loaded: the name cannot route anywhere else, so an unknown one is still served by it,
                     # as Strata and llama.cpp's single-model servers do (#456). The reply names the served model, never
                     # the requested one (below). A missing or blank name stays a 404: a conversation must name its model.
@@ -881,6 +881,9 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
             if self.live is not None:
                 router.live.close(self.live)
 
+    if router.media:
+        from serve.media.routes import media_handler
+        return media_handler(Handler, router, lambda path: _serves(path, surface))
     return Handler
 
 

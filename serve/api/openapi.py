@@ -10,6 +10,8 @@ serves /openapi.json.
 """
 from __future__ import annotations
 
+from serve.api.openapi_media import media_paths, media_schemas
+
 OPENAPI = "3.1.0"
 
 
@@ -371,9 +373,9 @@ def spec(version: str | None = None) -> dict:
         "servers": [{"url": "./"}],   # the document's own place: a proxy prefix keeps every API call under it
         "security": [{"bearerAuth": []}, {"apiKey": []}],
         "tags": [{"name": t} for t in ("Chat", "Messages", "Responses", "Models", "Tokenization", "Server",
-                                       "Control", "Compat")],
-        "paths": _paths(),
-        "components": {"schemas": _schemas(), "securitySchemes": {
+                                       "Control", "Compat", "Images and videos")],
+        "paths": {**_paths(), **media_paths()},
+        "components": {"schemas": {**_schemas(), **media_schemas()}, "securitySchemes": {
             "bearerAuth": {"type": "http", "scheme": "bearer", "description": "`--api-key KEY`"},
             "apiKey": {"type": "apiKey", "in": "header", "name": "x-api-key", "description": "`--api-key KEY`"}}},
     }

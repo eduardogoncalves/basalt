@@ -17,6 +17,7 @@ if __name__ == "__main__":  # basalt-bench runs this file from the caller's work
 from serve import ROOT, flag_table
 from serve.engine.image_source import parse_url_host
 from serve.engine.vision import VIDEO_MAX_TOKENS, VISION_MODES, VISION_USAGE, vision_mode
+from serve.media.config import MediaConfig, media_config
 from serve.util.config_json import load_config_json, without_comments
 from serve.util.console import tagged
 from serve.util.parallel import parallel_map
@@ -140,6 +141,7 @@ class ModelEntry:
 class ConfigFile:
     server_argv: list[str]
     models: list[ModelEntry]
+    media: MediaConfig | None = None         # the image and video models (serve/media/config.py)
 
 
 def option_words(where: str, key, value, act, here: Path) -> list[str]:
@@ -224,7 +226,7 @@ def read_config(path: str, text: str | None = None) -> dict:
         new = old.with_name(f"{old.stem}.v{CONFIG_VERSION}{old.suffix}")
         raise ValueError(f"Basalt requires v{CONFIG_VERSION} config, please upgrade: "
                          f"python3 {ROOT / 'tools/migrations/config_v1_to_v2.py'} {old} -o {new}")
-    extra = set(raw) - {"version", "server", "engine", "models"}
+    extra = set(raw) - {"version", "server", "engine", "models", "media"}
     if extra:
         raise ValueError(f"unexpected key {sorted(extra)[0]!r}")
     return raw
@@ -359,7 +361,12 @@ def load_config_file(path: str, ap: argparse.ArgumentParser, errors: list[str] |
         if vision_exe is not None and not isinstance(vision_exe, str):
             refuse(ValueError(f'{where}.vision-exe: expected a string path'))
         models.append(ModelEntry(str(here / os.path.expanduser(entry["model"])), argv, s_words, own_words, vision_exe))
-    return ConfigFile(server_argv, models)
+    media = None
+    try:
+        media = media_config(raw.get("media"), here)
+    except ValueError as e:
+        refuse(e)
+    return ConfigFile(server_argv, models, media)
 
 
 def model_settings(ap: argparse.ArgumentParser, cli: list[str], refused=None, text: str | None = None) -> list[tuple]:

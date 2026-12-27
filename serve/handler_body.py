@@ -191,6 +191,11 @@ def body_reading(shared):
                 raise BadBody(400, "the request body ended before Content-Length bytes arrived")
             return body
 
+        def _routed(self, path: str, body: bytes) -> bytes:
+            """The body of an authorized POST, on its way to the routes: the image and video models take theirs here
+            (serve/media/routes.py)."""
+            return body
+
         def _is_json_content_type(self) -> bool:
             return (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower() == "application/json"
 

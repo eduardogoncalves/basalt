@@ -24,6 +24,8 @@ check that both pages still render.
   `tool_result.content`. Keep the deferred definitions in `tools` on later turns so each search result can
   include the matching schemas. Expanded references together may take up to 64 MiB per request.
   The grammar and reply parser use the full tool list.
+- A server with [image and video models](configuration/media.md) also answers `/v1/images/generations`, `/v1/images/edits`,
+  `/v1/images`, `/v1/videos` and `/v1/media/{name}`. Without them `/v1/images` and `/v1/videos` answer 501.
 - `/v1/messages/count_tokens` counts visual tokens using the same encoder and image access rules as
   `/v1/messages`. A count with images can load the model and reads the images. A text-only count needs
   no model load. Neither generates a reply.

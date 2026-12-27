@@ -53,7 +53,7 @@ from serve.models import dialect_for  # noqa: E402
 from serve.handler import Server, listen_socket, serve  # noqa: E402
 from serve.security import (LOOPBACK_NAMES, allowed_hosts_of, api_key_from_file, api_key_of,  # noqa: E402
                             exposed_without_key, lan_addresses, origins_of, url_host)
-from serve.router import Router  # noqa: E402
+from serve.media.start import media_of, media_problems, router_of  # noqa: E402
 from serve.startup import Registry, Shared  # noqa: E402
 from serve.service_sleep import meminfo_mib  # noqa: E402
 from serve.service import Service  # noqa: E402
@@ -583,18 +583,19 @@ def main() -> int:
     engine_bin = ap.parse_known_args(sys.argv[1:])[0].engine_bin
     try:                                                # the engine's say on each flag comes with the registration below
         settings = model_settings(ap, sys.argv[1:])
+        media = media_of(settings, ap, engine_bin)
     except ValueError as e:
         fail(f"--config: {e}")
     if "--gpu-plan" in settings[0][3]:
         return print_gpu_plan(settings)
     a = settings[0][0]                                  # the options every model shares read the same in each
-    multi = len(settings) > 1
+    multi = len(settings) > 1 or media is not None
     service.DEBUG, engine_process.REQUEST_LINES = a.debug, a.request_lines
     logs = LogBuffer()                                  # this process's and the engine's output
     sys.stdout, sys.stderr = (TeeStream(ColorStream.wrap(sys.stdout), logs, "srv"),
                               TeeStream(ColorStream.wrap(sys.stderr), logs, "srv"))
     print(tagged("legend", LEGEND), flush=True)          # first line, so the key precedes every value
-    problems = model_file_problems(settings)
+    problems = model_file_problems(settings) + media_problems(media, settings)
     for line in problems:
         print(f"[server] error: {line}", file=sys.stderr)
     if problems:
@@ -682,8 +683,8 @@ def main() -> int:
     shared.config_editor = ConfigEditor(a.config, sys.argv[1:], engine_bin, lambda: [(s.name, s.file) for s in registry.slots],
                                         cards=list if a.mock_engine else machine_cards)
     shared.config_text = ConfigText(shared.config_editor)
-    router = Router([], shared=shared, registry=registry, max_loaded=a.max_loaded_models, max_queue=a.max_queue,
-                    queue_timeout=a.queue_timeout, pool_spread=a.pool_spread)
+    router = router_of(media, shared=shared, registry=registry, max_loaded=a.max_loaded_models, max_queue=a.max_queue,
+                       queue_timeout=a.queue_timeout, pool_spread=a.pool_spread)
     httpd = serve(router, host=a.host, port=a.port, web_host=web_host, web_port=a.web_port, sock=listen)
     page_host, page_port = (web_host, a.web_port) if split else (a.host, a.port)
     here, page = url_host(a.host), f"http://{url_host(page_host)}:{page_port}/"
@@ -774,7 +775,7 @@ def main() -> int:
                 for replica in replicas[1:]:
                     replica.share_model_state(s)
                 tp = totals_path_of(a.totals_file, a.config)
-                if tp and multi:
+                if tp and len(settings) > 1:
                     tp = totals_path_for_model(tp, s.model)
                     if tp in totals_owner:
                         raise ModelError(f"models {totals_owner[tp]!r} and {s.model!r} would share the totals file {tp}; "
@@ -802,7 +803,7 @@ def main() -> int:
         services = list(router.services)
         if not services:
             return no_models()
-        refusal = co_resident_refusal(a.max_loaded_models, {s.model: router.cards(s) for s in services})
+        refusal = co_resident_refusal(a.max_loaded_models, {s.model: router.cards(s) for s in (*services, *router.media)})
         if refusal:
             return give_up(refusal)
         if a.max_loaded_models > 1:
