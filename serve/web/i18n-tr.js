@@ -36,7 +36,7 @@ window.BASALT_LOCALES.tr = {
   "experts.previewTitle": "Bu adımdaki görünümü: küçük, kaba bir önizleme.",
   "experts.cancel": "İptal",
   "experts.cancelling": "İptal ediliyor…",
-  "experts.cancellingTitle": "Geçerli adımın sonunda durur.",
+  "experts.cancellingTitle": "Birkaç saniye içinde durur.",
   "experts.ramInUse": "RAM kullanımda",
   "experts.onTheGpu": "GPU'da",
   "experts.slowerDecode": "daha yavaş decode",

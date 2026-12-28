@@ -36,7 +36,7 @@ window.BASALT_LOCALES.ru = {
   "experts.previewTitle": "Как это выглядит на этом шаге: маленький грубый предпросмотр.",
   "experts.cancel": "Отмена",
   "experts.cancelling": "Отменяется…",
-  "experts.cancellingTitle": "Остановится в конце текущего шага.",
+  "experts.cancellingTitle": "Остановится через несколько секунд.",
   "experts.ramInUse": "ОЗУ используется",
   "experts.onTheGpu": "На GPU",
   "experts.slowerDecode": "медленный декод",

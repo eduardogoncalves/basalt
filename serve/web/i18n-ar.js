@@ -36,7 +36,7 @@ window.BASALT_LOCALES.ar = {
   "experts.previewTitle": "شكله في هذه الخطوة: معاينة صغيرة وتقريبية.",
   "experts.cancel": "إلغاء",
   "experts.cancelling": "جارٍ الإلغاء…",
-  "experts.cancellingTitle": "يتوقف عند نهاية الخطوة الحالية.",
+  "experts.cancellingTitle": "يتوقف خلال ثوانٍ.",
   "experts.ramInUse": "تُستخدم RAM",
   "experts.onTheGpu": "على GPU",
   "experts.slowerDecode": "توليد أبطأ",

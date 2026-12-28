@@ -23,6 +23,7 @@ from serve.router import Turn
 from serve.service_core import REQUESTS_SHOWN
 
 POLL_S = 1.0                            # how often a running generation is looked at
+CANCEL_WAIT_S = 3.0                     # what sd-server gets to end a cancelled one before its process is ended
 FINISHED_KEPT_S = 600.0                 # how long a finished job is remembered; a stored video does not need it
 QUEUED, RUNNING, COMPLETED, FAILED = "queued", "in_progress", "completed", "failed"
 MODES = {"image": "img_gen", "video": "vid_gen"}
@@ -343,6 +344,7 @@ class MediaService:
             self._show(job)
             if not self.loaded():                       # ended by itself, or by POST /sleep, since the turn's load
                 self.load()
+                self._check(job)
             self._generate(job)
         except JobRefused as e:
             error = e
@@ -421,7 +423,7 @@ class MediaService:
         if status >= 400:
             raise JobRefused(status if status < 500 else 502, "invalid_request" if status < 500 else "server_error",
                              str(reply.get("error")))
-        sd_id, asked_to_stop = reply.get("id"), False
+        sd_id, asked_to_stop = reply.get("id"), None
         path = f"/sdcpp/v1/jobs/{sd_id}"
         while True:
             status, state = self.engine.json("GET", path)
@@ -429,9 +431,14 @@ class MediaService:
                 raise JobRefused(502, "server_error", f"sd-server lost the job: {state.get('error')}")
             if state.get("status") not in ("queued", "generating"):
                 break
-            if job.cancelled.is_set() and not asked_to_stop:
-                self.engine.request("POST", f"{path}/cancel")       # it ends at the next step; the card is busy until then
-                asked_to_stop = True
+            if job.cancelled.is_set() and asked_to_stop is None:
+                self.engine.request("POST", f"{path}/cancel")
+                asked_to_stop = time.monotonic()
+            elif asked_to_stop is not None and time.monotonic() - asked_to_stop >= CANCEL_WAIT_S:
+                # it only stops between two steps, and one of a video's can take a minute. A new process is up in seconds
+                print(f"[server] {self.model}: ending sd-server, still in the step of a cancelled {job.ask.kind}", flush=True)
+                self.engine.unload()
+                break
             seen = state.get("preview")
             if seen and seen.get("b64_json") and seen != job.preview:
                 job.preview, job.previews = seen, job.previews + 1

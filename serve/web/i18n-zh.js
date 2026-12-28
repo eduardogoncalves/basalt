@@ -36,7 +36,7 @@ window.BASALT_LOCALES.zh = {
   "experts.previewTitle": "这一步的样子：小而粗略的预览。",
   "experts.cancel": "取消",
   "experts.cancelling": "正在取消…",
-  "experts.cancellingTitle": "当前步骤结束后停止。",
+  "experts.cancellingTitle": "几秒钟内停止。",
   "experts.ramInUse": "内存使用中",
   "experts.onTheGpu": "在 GPU 上",
   "experts.slowerDecode": "解码较慢",

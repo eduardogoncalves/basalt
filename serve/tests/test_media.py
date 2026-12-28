@@ -272,6 +272,22 @@ class Videos(MediaBase):
         self.assertEqual(self.finished(self.video())["status"], "completed")
         self.assertEqual(len(self.seen("argv")), 2)
 
+    def test_a_step_that_outlasts_its_cancel_ends_with_the_process(self):
+        with mock.patch.object(media_jobs, "CANCEL_WAIT_S", 0.1):
+            first, second = self.video(prompt="hold on"), self.video()
+            self.wait_until(lambda: self.seen("vid_gen"))
+            self.ask("DELETE", f"/v1/videos/{first['id']}")
+            self.assertEqual(self.finished(second)["status"], "completed")
+        self.assertEqual((len(self.seen("cancel")), len(self.seen("argv"))), (1, 2))
+        self.assertEqual([r["finish"] for r in self.media["clips"].history], ["cancelled", "stop"])
+
+    def test_a_cancel_that_is_heard_keeps_the_model(self):
+        video = self.video(prompt="hold")
+        self.wait_until(lambda: self.seen("vid_gen"))
+        self.ask("DELETE", f"/v1/videos/{video['id']}")
+        self.assertEqual(self.finished(self.video())["status"], "completed")
+        self.assertEqual(len(self.seen("argv")), 1)
+
     def test_a_model_that_does_not_load(self):
         self.media["clips"].engine.args = ["--diffusion-model", "broken.gguf"]
         video = self.finished(self.video())

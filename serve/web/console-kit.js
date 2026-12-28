@@ -133,7 +133,7 @@ function film(el, getKey) {
       }).catch(() => { /* the next step brings another */ });
   };
 }
-/* ---- the button that cancels the running generation. sd-server stops between two steps, so the button says it is cancelling until the
+/* ---- the button that cancels the running generation. It takes a few seconds, so the button says it is cancelling until the
    generation is gone. `el` holds the button; the function it gives takes the job and returns the button's HTML. ---- */
 function canceller(el, getKey, redraw) {
   let asked = "";

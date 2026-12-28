@@ -166,8 +166,9 @@ PNG, a video's frames side by side; the job's `preview` says how many `frames` t
 picture. `"extra_body": {"preview": "none"}` in a request leaves it out. An `sd-server` that does not send all the frames shows
 the first one.
 
-**Cancel**, under the preview, ends the generation, as `DELETE` on its id does. `sd-server` stops between two steps, so the card
-stays busy until the current one is over; the button says so until then. Nothing of the generation is kept.
+**Cancel**, under the preview, ends the generation, as `DELETE` on its id does. `sd-server` stops between two steps; when the
+current one is not over in 3 seconds its process is ended, and the next generation starts it again. Nothing of the cancelled one
+is kept.
 
 ### Videos
 

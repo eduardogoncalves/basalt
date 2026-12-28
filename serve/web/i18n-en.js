@@ -36,7 +36,7 @@ window.BASALT_LOCALES.en = {
   "experts.previewTitle": "How it looks at this step: a small, rough preview.",
   "experts.cancel": "Cancel",
   "experts.cancelling": "Cancelling…",
-  "experts.cancellingTitle": "It stops at the end of the current step.",
+  "experts.cancellingTitle": "It stops in a few seconds.",
   "experts.ramInUse": "RAM in use",
   "experts.onTheGpu": "On the GPU",
   "experts.slowerDecode": "slower decode",

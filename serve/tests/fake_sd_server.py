@@ -1,7 +1,8 @@
 """A stand-in for stable-diffusion.cpp's sd-server: its native API over canned results, driven by the prompt.
 
-`hold` in a prompt keeps the job generating until it is cancelled or the file `release` appears beside this script;
-`fail` fails it; `crash` ends the process. Every request body and the command line go to `seen.jsonl` beside it."""
+`hold` in a prompt keeps the job generating until it is cancelled or the file `release` appears beside this script, and
+`hold on` until `release` only, like a step that takes long; `fail` fails it;
+`crash` ends the process. Every request body and the command line go to `seen.jsonl` beside it."""
 import argparse
 import base64
 import json
@@ -35,7 +36,7 @@ def run(job):
         time.sleep(0.02)
     job["progress"] = {"stage": "vae_decode"}
     while "hold" in prompt and not (HERE / "release").exists():
-        if job["cancel"]:
+        if job["cancel"] and "hold on" not in prompt:
             job.update(status="cancelled", error={"code": "cancelled", "message": "stopped"})
             return
         time.sleep(0.02)

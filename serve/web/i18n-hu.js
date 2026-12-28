@@ -36,7 +36,7 @@ window.BASALT_LOCALES.hu = {
   "experts.previewTitle": "Így néz ki ennél a lépésnél: kicsi, durva előnézet.",
   "experts.cancel": "Mégse",
   "experts.cancelling": "Megszakítás…",
-  "experts.cancellingTitle": "Az aktuális lépés végén áll le.",
+  "experts.cancellingTitle": "Néhány másodpercen belül leáll.",
   "experts.ramInUse": "RAM használatban",
   "experts.onTheGpu": "A GPU-n",
   "experts.slowerDecode": "lassabb decode",

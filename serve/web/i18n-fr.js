@@ -36,7 +36,7 @@ window.BASALT_LOCALES.fr = {
   "experts.previewTitle": "Son aspect à cette étape : un petit aperçu approximatif.",
   "experts.cancel": "Annuler",
   "experts.cancelling": "Annulation…",
-  "experts.cancellingTitle": "Elle s'arrête à la fin de l'étape en cours.",
+  "experts.cancellingTitle": "Elle s'arrête en quelques secondes.",
   "experts.ramInUse": "RAM utilisée",
   "experts.onTheGpu": "Sur le GPU",
   "experts.slowerDecode": "génération ralentie",

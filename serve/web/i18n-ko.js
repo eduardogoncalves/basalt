@@ -36,7 +36,7 @@ window.BASALT_LOCALES.ko = {
   "experts.previewTitle": "이 단계에서의 모습: 작고 대략적인 미리보기입니다.",
   "experts.cancel": "취소",
   "experts.cancelling": "취소하는 중…",
-  "experts.cancellingTitle": "현재 단계가 끝나면 멈춥니다.",
+  "experts.cancellingTitle": "몇 초 안에 멈춥니다.",
   "experts.ramInUse": "RAM 사용 중",
   "experts.onTheGpu": "GPU 상주",
   "experts.slowerDecode": "디코드 속도 저하",
