@@ -189,7 +189,8 @@ class MediaService:
     def generation(self) -> dict | None:
         """The generation that runs, for the console's map; None without one."""
         job = self.running
-        return job and {"id": job.id, "model": self.model, "kind": job.ask.kind, "progress": job.progress, **job.where()}
+        return job and {"id": job.id, "model": self.model, "kind": job.ask.kind, "progress": job.progress,
+                        "cancelling": job.cancelled.is_set(), **job.where()}
 
     def waiting(self) -> list[dict]:
         """The console's queue rows of the jobs whose generation has not begun."""

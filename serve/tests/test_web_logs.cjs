@@ -97,6 +97,30 @@ vm.runInNewContext(page() + `
 assert.deepEqual(JSON.parse(JSON.stringify(ctx.emptyState)), { logCount: 0, warnCount: 0, placeholder: ["No log lines yet."] });
 assert.deepEqual(JSON.parse(JSON.stringify(ctx.loadedState)), { logCount: 3, warnCount: 2, classes: ["", "warn", "err"], tickerLvl: "err" });
 
+// The generation's cancel button: one DELETE for the job, "cancelling" until the job is gone, and a button again when it was refused.
+(async () => {
+  const kit = {}, sent = [], redraws = [], keyBox = makeEl();
+  let status = 200;
+  const kitCtx = { ...ctx, window: {}, BTLock: { show: had => redraws.push(`lock ${had}`) },
+    fetch: (url, o) => { sent.push([url, o.method, o.headers.Authorization]); return Promise.resolve({ ok: status < 400, status }); } };
+  keyBox.addEventListener = (_, f) => { kit.click = f; };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../web/console-kit.js"), "utf8") + "\nglobalThis.kit = BTConsoleKit;", kitCtx);
+  const button = kitCtx.kit.canceller(keyBox, () => "k1", () => redraws.push("draw")), job = { id: "video_1", kind: "video", cancelling: false };
+  const press = html => kit.click({ target: { closest: () => ({ dataset: { cancel: job.id, kind: job.kind }, getAttribute: () => /aria-disabled="(\w+)"/.exec(html)[1] }) } });
+  const settle = () => new Promise(r => setImmediate(r));
+  assert.match(button(job), /aria-disabled="false">Cancel</);
+  press(button(job)); await settle();
+  assert.deepEqual(sent, [["v1/videos/video_1", "DELETE", "Bearer k1"]]);
+  assert.match(button(job), /aria-disabled="true".*>Cancelling…</);
+  press(button(job));
+  assert.equal(sent.length, 1);
+  assert.match(button({ ...job, id: "video_2" }), /data-cancel="video_2".*>Cancel</);
+  assert.match(button({ ...job, id: "video_2", cancelling: true }), />Cancelling…</);
+  status = 401; job.id = "video_3"; press(button(job)); await settle();
+  assert.match(button(job), />Cancel</);
+  assert.deepEqual(redraws, ["draw", "draw", "lock true", "draw"]);
+})().catch(e => { console.error(e); process.exit(1); });
+
 // Verify app.js tolerates restricted sessionStorage (private mode / sandboxed iframe).
 const restrictedCtx = {
   ...ctx,

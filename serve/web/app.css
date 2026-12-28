@@ -244,6 +244,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100
 .map polygon.miss { stroke: #8FA0AE; }
 .map polygon.off { fill: none; stroke: var(--raised); stroke-width: .8; }
 .key { display: flex; justify-content: space-between; gap: 12px; margin-top: 12px; font: 400 var(--fs-meta)/1.3 var(--font-sans); color: var(--fg-3); white-space: nowrap; }
+.key:has(.btn) { align-items: center; }
 .key i { font-style: normal; color: var(--accent); }
 .key .warn { color: var(--warn); white-space: normal; }
 .exp.spill .k { color: var(--warn); }

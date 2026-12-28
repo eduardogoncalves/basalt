@@ -444,7 +444,7 @@ class Turns(MediaBase):
         seen = self.ask("GET", path)[1]["preview"]
         self.assertEqual((seen["n"] in range(1, 5), seen["frames"]), (True, 3))
         shown = self.state()["live"]["media"]
-        self.assertEqual((shown["id"], shown["preview"]), (video["id"], seen))
+        self.assertEqual((shown["id"], shown["preview"], shown["cancelling"]), (video["id"], seen, False))
         self.assertEqual(self.ask("GET", f"/v1/images/{video['id']}/preview")[0], 404)       # not an image's id
         self.assertEqual(self.ask("GET", f"/v1/videos/{plain['id']}/preview")[0], 404)       # not begun
         self.ask("DELETE", path)
@@ -453,6 +453,18 @@ class Turns(MediaBase):
         (self.folder / "release").touch()
         self.assertNotIn("preview", self.finished(plain))
         self.assertEqual(self.ask("GET", f"/v1/videos/{plain['id']}/preview")[0], 404)
+
+    def test_the_console_is_told_that_the_running_generation_is_being_cancelled(self):
+        video, engine = self.video(prompt="hold"), self.media["clips"].engine
+        ask = engine.request                            # sd-server ends at the next step, which here is `release`
+        engine.request = lambda method, path, *more: (200, b"{}") if path.endswith("/cancel") else ask(method, path, *more)
+        self.wait_until(lambda: (self.state()["live"]["media"] or {}).get("stage"))
+        self.assertTrue(self.ask("DELETE", f"/v1/videos/{video['id']}")[1]["deleted"])
+        shown = self.state()["live"]["media"]
+        self.assertEqual((shown["id"], shown["cancelling"]), (video["id"], True))
+        (self.folder / "release").touch()
+        self.wait_until(lambda: self.state()["live"]["media"] is None)
+        self.assertEqual(self.ask("GET", "/v1/videos")[1]["data"], [])
 
     def test_the_block_decides_for_a_request_that_does_not_say(self):
         self.router.response_format, self.router.later = "url", True

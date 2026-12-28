@@ -133,5 +133,23 @@ function film(el, getKey) {
       }).catch(() => { /* the next step brings another */ });
   };
 }
-return { film, $, clamp, num, fmt, p2, clock, gib, esc, html, text, title, kt, lim, tick, API, storeGet, storeSet, tail, stats, busyStats, nice, lines, poly, area, baseLine, spark, miniChart, hoverChart, big, dur, cached, usd, heatAt, heatTop };
+/* ---- the button that cancels the running generation. sd-server stops between two steps, so the button says it is cancelling until the
+   generation is gone. `el` holds the button; the function it gives takes the job and returns the button's HTML. ---- */
+function canceller(el, getKey, redraw) {
+  let asked = "";
+  el.addEventListener("click", e => {
+    const b = e.target.closest("button[data-cancel]"), id = b && b.dataset.cancel, key = getKey();
+    if (!b || b.getAttribute("aria-disabled") === "true") return;
+    asked = id; redraw();
+    fetch(`${window.BT_API_ORIGIN || ""}v1/${b.dataset.kind}s/${id}`, { method: "DELETE", headers: key ? { Authorization: `Bearer ${key}` } : {} })
+      .then(r => { if (r.status === 401) BTLock.show(!!key); return r.ok || r.status === 404; }, () => false)      // 404: it had just ended
+      .then(ok => { if (!ok && asked === id) { asked = ""; redraw(); } });
+  });
+  return job => {
+    const going = job.cancelling || asked === job.id;
+    return `<button type="button" class="btn q sm" data-cancel="${esc(job.id)}" data-kind="${esc(job.kind)}" aria-disabled="${!!going}"${going ? ` title="${esc(BTI18N.t('experts.cancellingTitle'))}"` : ""}>`
+      + `${esc(BTI18N.t(going ? 'experts.cancelling' : 'experts.cancel'))}</button>`;
+  };
+}
+return { canceller, film, $, clamp, num, fmt, p2, clock, gib, esc, html, text, title, kt, lim, tick, API, storeGet, storeSet, tail, stats, busyStats, nice, lines, poly, area, baseLine, spark, miniChart, hoverChart, big, dur, cached, usd, heatAt, heatTop };
 })();
