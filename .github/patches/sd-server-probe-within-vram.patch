@@ -1,0 +1,26 @@
+diff --git a/src/model_manager.cpp b/src/model_manager.cpp
+index ba8642c..78144bd 100644
+--- a/src/model_manager.cpp
++++ b/src/model_manager.cpp
+@@ -2062,7 +2062,20 @@ bool ModelManager::probe_device_allocation(ggml_backend_t backend, size_t bytes)
+         const char* value = std::getenv("SD_VRAM_PROBE_ALLOC");
+         return value == nullptr || std::string(value) != "0";
+     }();
+-    return enabled && try_device_allocation(backend, bytes);
++    if (!enabled || backend == nullptr) {
++        return false;
++    }
++    // More than the device has is never memory that is reported late: a driver that grants it (CUDA on Windows)
++    // backs it with system RAM, and every step then runs over PCIe. Refuse it, so the caller takes a smaller graph.
++    if (auto device = ggml_backend_get_device(backend);
++        device != nullptr && ggml_backend_dev_type(device) == GGML_BACKEND_DEVICE_TYPE_GPU) {
++        size_t free_bytes = 0, total_bytes = 0;
++        ggml_backend_dev_memory(device, &free_bytes, &total_bytes);
++        if (total_bytes != 0 && bytes > total_bytes) {
++            return false;
++        }
++    }
++    return try_device_allocation(backend, bytes);
+ }
+ 
+ bool ModelManager::release_credit_holds(ggml_backend_t backend, const CapacityCheck& capacity) const {

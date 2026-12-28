@@ -270,7 +270,8 @@ jobs:
           git submodule update --init --depth 1 ggml thirdparty/cutlass thirdparty/libwebp thirdparty/libwebm
           # the fork's changes to ggml (MiniMax H3's speed among them) are patches over the submodule
           for p in scripts/unsloth/ggml-patches/*.patch; do git -C ggml apply "../$p"; done
-          # and this repository's own: all of a video's frames in the preview of a step
+          # and this repository's own: all of a video's frames in the preview of a step, and no request for more than the
+          # card's memory (Windows would grant it from system RAM)
           for p in ../ci/.github/patches/*.patch; do git apply "$p"; done
 
       - name: Install CUDA Toolkit
