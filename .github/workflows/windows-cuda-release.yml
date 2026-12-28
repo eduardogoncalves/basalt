@@ -3,7 +3,7 @@ name: Sync, patch and release (Windows x64 CUDA 13)
 # 1. fast-forwards this fork's `main` to jesdga95/basalt `main` (needs secret SYNC_TOKEN)
 # 2. rebases the commits of the patch branch (default `sd-image-video`) onto the latest official release (vX.Y.Z)
 #    and runs the server's tests on the result
-# 3. builds sd-server.exe (stable-diffusion.cpp, CUDA), the only program compiled here; the result is cached
+# 3. builds sd-server.exe (stable-diffusion.cpp, CUDA, with .github/patches), the only program compiled here; the result is cached
 # 4. publishes basalt-<tag>-windows-x64.zip: the official basalt*.exe of that release, the patched server around them
 #    (the patch is Python only) and sd-server.exe
 #
@@ -254,7 +254,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: out
-          key: sd-server-win-cuda${{ env.CUDA_RELEASE }}-${{ env.SD_CUDA_ARCHS }}-${{ env.SD_BUILD_ID }}-${{ env.SD_COMMIT }}
+          key: sd-server-win-cuda${{ env.CUDA_RELEASE }}-${{ env.SD_CUDA_ARCHS }}-${{ env.SD_BUILD_ID }}-${{ env.SD_COMMIT }}-${{ hashFiles('ci/.github/patches/*.patch') }}
 
       - name: Fetch stable-diffusion.cpp
         if: ${{ steps.cache.outputs.cache-hit != 'true' }}
@@ -270,6 +270,8 @@ jobs:
           git submodule update --init --depth 1 ggml thirdparty/cutlass thirdparty/libwebp thirdparty/libwebm
           # the fork's changes to ggml (MiniMax H3's speed among them) are patches over the submodule
           for p in scripts/unsloth/ggml-patches/*.patch; do git -C ggml apply "../$p"; done
+          # and this repository's own: all of a video's frames in the preview of a step
+          for p in ../ci/.github/patches/*.patch; do git apply "$p"; done
 
       - name: Install CUDA Toolkit
         if: ${{ steps.cache.outputs.cache-hit != 'true' }}

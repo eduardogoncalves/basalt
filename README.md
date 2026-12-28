@@ -15,14 +15,14 @@ This fork of [jesdga95/basalt](https://github.com/jesdga95/basalt) keeps three k
 1. **sync-main**: fast-forwards `main` to upstream. Needs the `SYNC_TOKEN` secret (below); without it the step only warns.
 2. **prepare**: rebases the commits of `sd-image-video` onto the latest official release (`vX.Y.Z`) that has a Windows archive. If they no longer apply, the run stops and the summary lists the conflicting files: rebase `sd-image-video` by hand and run again. A patch that touches the C++/CUDA sources is refused, because the official programs would not have it.
 3. **test**: the server's tests on the rebased source.
-4. **windows-sd**: `sd-server.exe` (unslothai/stable-diffusion.cpp at `SD_COMMIT`, with its ggml patches) with CUDA for the RTX 5060 Ti only (sm_120), with WebM and WebP output. This is the only program compiled. The result is cached, so it is rebuilt only when `SD_COMMIT` or the build options change (GitHub drops a cache unused for 7 days).
+4. **windows-sd**: `sd-server.exe` (unslothai/stable-diffusion.cpp at `SD_COMMIT`, with its ggml patches and those of `.github/patches`) with CUDA for the RTX 5060 Ti only (sm_120), with WebM and WebP output. This is the only program compiled. The result is cached, so it is rebuilt only when `SD_COMMIT`, a patch or the build options change (GitHub drops a cache unused for 7 days).
 5. **release**: publishes a release with the version and tag of the official one, with
    - `basalt-<tag>-windows-x64.zip`: the official `basalt*.exe`, the patched server, `bin/sd-server.exe` and its licenses
    - `sd-patches-<tag>.mbox`: the exact patch series applied
 
 If neither the official release, `sd-image-video` nor `SD_COMMIT` changed since the last release, the run ends after `prepare`. If only the patch changed, the assets of the existing release are replaced. Use "force" to rebuild anyway.
 
-To take a newer sd-server, change `SD_COMMIT` in the workflow.
+To take a newer sd-server, change `SD_COMMIT` in the workflow. `.github/patches/*.patch` are applied to it (`git apply`): `sd-server-preview-frames.patch` puts all of a video's frames in a step's preview, side by side, for the console. After changing only a patch, run with "force".
 
 ## Using a release
 

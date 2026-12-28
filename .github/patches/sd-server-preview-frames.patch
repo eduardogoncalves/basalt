@@ -1,0 +1,73 @@
+diff --git a/examples/server/api.md b/examples/server/api.md
+index f5033ba..57b8050 100644
+--- a/examples/server/api.md
++++ b/examples/server/api.md
+@@ -843,7 +843,8 @@ Elapsed time alone does not indicate that computation is advancing.
+ | `preview.pass` | `integer` | Sampling pass number, starting at 1 within the job |
+ | `preview.step` | `integer` | Positive logical sample step within this pass |
+ | `preview.total_steps` | `integer` | Actual sample steps in this pass, after schedule and strength adjustments |
+-| `preview.b64_json` | `string` | Base64-encoded PNG of the current preview frame |
++| `preview.frames` | `integer` | A video's frames in the picture, side by side; 1 when it holds only the first |
++| `preview.b64_json` | `string` | Base64-encoded PNG of the current preview |
+ 
+ The preview is updated in place as sampling progresses; poll `GET /sdcpp/v1/jobs/{id}` to retrieve the latest frame. Only the most recent preview is retained.
+ 
+diff --git a/examples/server/async_jobs.cpp b/examples/server/async_jobs.cpp
+index 2a35692..14d7552 100644
+--- a/examples/server/async_jobs.cpp
++++ b/examples/server/async_jobs.cpp
+@@ -50,9 +50,25 @@ static void preview_callback(int step, int frame_count, sd_image_t* frames, bool
+     }
+ 
+     AsyncGenerationJob* job      = static_cast<AsyncGenerationJob*>(data);
+-    const sd_image_t& frame      = frames[0];
++    sd_image_t frame             = frames[0];
+     const sd_preview_info_t info = sd_get_preview_info();
+ 
++    // a video's frames side by side in one picture, while they are as small as a latent projection's
++    int frames_shown = 1;
++    std::vector<uint8_t> strip;
++    if (frame_count > 1 && static_cast<uint64_t>(frame.width) * frame.height * frame_count <= 4u << 20) {
++        const size_t row = static_cast<size_t>(frame.width) * frame.channel;
++        strip.resize(row * frame.height * frame_count);
++        for (int i = 0; i < frame_count; i++) {
++            for (uint32_t y = 0; y < frame.height; y++) {
++                std::copy_n(frames[i].data + y * row, row, strip.data() + (static_cast<size_t>(y) * frame_count + i) * row);
++            }
++        }
++        frame.data = strip.data();
++        frame.width *= frame_count;
++        frames_shown = frame_count;
++    }
++
+     auto image_bytes = encode_image_to_vector(EncodedImageFormat::PNG,
+                                               frame.data,
+                                               frame.width,
+@@ -70,6 +86,7 @@ static void preview_callback(int step, int frame_count, sd_image_t* frames, bool
+     job->preview_step        = step < 0 ? -step : step;
+     job->preview_pass        = info.sample_pass;
+     job->preview_total_steps = info.total_steps;
++    job->preview_frames      = frames_shown;
+ }
+ 
+ static void clear_preview_callback() {
+@@ -334,6 +351,7 @@ json make_async_job_json(const AsyncJobManager& manager, const AsyncGenerationJo
+                 {"pass", job.preview_pass},
+                 {"step", job.preview_step},
+                 {"total_steps", job.preview_total_steps},
++                {"frames", job.preview_frames},
+                 {"b64_json", job.preview_b64},
+             };
+         }
+diff --git a/examples/server/async_jobs.h b/examples/server/async_jobs.h
+index 21cb3a0..dc7cdca 100644
+--- a/examples/server/async_jobs.h
++++ b/examples/server/async_jobs.h
+@@ -68,6 +68,7 @@ struct AsyncGenerationJob {
+     int preview_pass          = 0;
+     int preview_step          = 0;
+     int preview_total_steps   = 0;
++    int preview_frames        = 1;
+ };
+ 
+ struct AsyncJobManager {
