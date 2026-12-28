@@ -156,8 +156,9 @@ The time left follows the pace of the steps, so it is there from the end of the 
 model has made before. What comes after the steps is taken from the model's last generation; for its first one it counts as one
 more step.
 
-While a generation runs, the console's expert map shows it instead: the cells light up as it gets done, with its stage or its
-sampling step and the time left above them. Image and video models have no experts.
+While a generation runs, the console shows it in place of the decode and prefill charts and the expert map, which have nothing
+to say of it: the cells light up as it gets done, with its stage or its sampling step and the time left above them. The charts
+are back when it ends, or while a text model answers.
 
 Beside the cells is a preview: how the image or video looks after the last step, a video's frames playing in a loop. All of a
 video is made at once and gets clearer with every step, so a wrong scene shows early, in time to cancel it. The preview is
@@ -166,7 +167,7 @@ PNG, a video's frames side by side; the job's `preview` says how many `frames` t
 picture. `"extra_body": {"preview": "none"}` in a request leaves it out. An `sd-server` that does not send all the frames shows
 the first one.
 
-**Cancel**, under the preview, ends the generation, as `DELETE` on its id does. `sd-server` stops between two steps; when the
+**Cancel**, under the cells, ends the generation, as `DELETE` on its id does. `sd-server` stops between two steps; when the
 current one is not over in 3 seconds its process is ended, and the next generation starts it again. Nothing of the cancelled one
 is kept.
 

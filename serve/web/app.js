@@ -361,6 +361,7 @@ function legend(tiers, ram, value, unit, extra) {
 function drawExperts(eng, r, peers) {
   const live = M.live || {};
   const job = live.media && live.state !== "generating" && live.state !== "reading" ? live.media : null;
+  $(".hero").classList.toggle("making", !!job);
   drawPreview(job);
   if (job) return drawGeneration(job);
   // a dense model has no experts: the column says where its weights live, and flags any that are off the GPU

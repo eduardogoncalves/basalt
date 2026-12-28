@@ -121,6 +121,19 @@ assert.deepEqual(JSON.parse(JSON.stringify(ctx.loadedState)), { logCount: 3, war
   assert.deepEqual(redraws, ["draw", "draw", "lock true", "draw"]);
 })().catch(e => { console.error(e); process.exit(1); });
 
+// A generation takes the whole hero; the decode and prefill charts are back when it ends, or while a text model answers.
+const heroCtx = { ...ctx };
+vm.runInNewContext(page() + `
+  const hero = [], el = $(".hero"), was = el.classList.toggle, media = { id: "video_1", model: "clips", kind: "video", progress: 47 };
+  el.classList.toggle = (name, on) => { if (name === "making") hero.push(on); };
+  for (const live of [{ state: "idle", media }, { state: "generating", media }, { state: "reading", media }, { state: "idle", media: null }]) {
+    M = { live, engine: {} };
+    try { drawExperts(M.engine, null, 0); } catch (e) { if (!hero.length) throw e; }
+  }
+  el.classList.toggle = was;
+  globalThis.hero = hero;`, heroCtx);
+assert.deepEqual([...heroCtx.hero], [true, false, false, false]);
+
 // Verify app.js tolerates restricted sessionStorage (private mode / sandboxed iframe).
 const restrictedCtx = {
   ...ctx,
