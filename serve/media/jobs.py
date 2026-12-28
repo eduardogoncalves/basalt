@@ -115,7 +115,7 @@ class MediaService:
         self.model, self.store, self.mp4 = spec.name, store, mp4 or Mp4()
         self.engine = SdServer(spec.name, exe, spec.args, spec.gpu)
         self.gpu_index, self.gpu_indices = spec.gpu, [spec.gpu]
-        self.idle_unload, self.makes = spec.idle_unload, spec.makes
+        self.idle_unload, self.makes, self.lora = spec.idle_unload, spec.makes, spec.lora
         self.router = None                              # set by the router it joins
         self.started_at, self.last_request_at = time.time(), None
         self.facts: dict | None = None                  # sd-server's capabilities, from its last load
@@ -243,7 +243,7 @@ class MediaService:
         if asked is not None and asked not in offered:
             raise ValueError(f"output_format: {asked!r} is not a format of {ask.kind}s here, expected one of: {', '.join(offered)}")
         if self.loaded():                               # else the folder is read again by the load, with files added since
-            for entry in ask.lora:
+            for entry in ask.lora or ():
                 try:
                     self._lora_path(entry["path"], (self.facts or {}).get("loras") or [])
                 except JobRefused as e:
@@ -365,9 +365,10 @@ class MediaService:
         if ask.kind not in self.modes():
             raise JobRefused(400, "invalid_request", f"{self.model} does not make {ask.kind}s")
         body = dict(ask.native)
-        if ask.lora:
+        asked = self.lora if ask.lora is None and "lora" not in body else ask.lora
+        if asked:
             body["lora"] = [{**entry, "path": self._lora_path(entry["path"], facts.get("loras") or [])}
-                            for entry in ask.lora]
+                            for entry in asked]
         if ask.kind == "video":
             defaults = (facts.get("defaults_by_mode") or {}).get(mode) or {}
             fps = body.get("fps") or defaults.get("fps")

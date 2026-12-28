@@ -9,8 +9,8 @@
       "models": [{"alias": "h3-video", "model": "h3.gguf", "vae": "vae.safetensors", "llm": "qwen.gguf", "offload-to-cpu": true}]
     }
 
-A model entry's own keys are `alias`, `model`, `makes`, `gpu`, `idle-unload` and `sd-args`. Every other key is a flag of sd-server,
-spelled as sd-server spells it: true is a bare flag, false leaves it out, anything else is the flag's value. This server
+A model entry's own keys are `alias`, `model`, `makes`, `gpu`, `idle-unload`, `lora` and `sd-args`. Every other key is a flag of
+sd-server, spelled as sd-server spells it: true is a bare flag, false leaves it out, anything else is the flag's value. This server
 keeps no list of them, so a new sd-server's flags work; sd-server names the ones it does not know when it starts.
 """
 from __future__ import annotations
@@ -20,6 +20,8 @@ import os
 import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from serve.media.fields import loras
 
 SECTION_KEYS = ("sd-server", "ffmpeg", "dir", "base-url", "ttl", "response-format", "async", "batch", "models")
 BATCH_S = 1800.0
@@ -44,6 +46,7 @@ class MediaModel:
     gpu: int = 0
     idle_unload: float = 0
     files: list[tuple[str, str]] = field(default_factory=list)      # (flag, path) of every file and folder it names
+    lora: list[dict] = field(default_factory=list)          # of the requests that do not say
     makes: str | None = None                                # one of KINDS; None: known once sd-server has loaded it
 
 
@@ -95,7 +98,7 @@ def _model(where: str, entry, here: Path) -> MediaModel:
         raise ValueError(f"{where}: expected an object")
     flags: dict[str, object] = {}
     files: list[tuple[str, str]] = []
-    alias, makes, gpu, idle, extra = None, None, 0, 0.0, []
+    alias, makes, gpu, idle, extra, lora = None, None, 0, 0.0, [], []
     for key, value in entry.items():
         name = str(key).strip().removeprefix("--")
         name = UNDERSCORED.get(name, name)
@@ -112,6 +115,11 @@ def _model(where: str, entry, here: Path) -> MediaModel:
             gpu = value
         elif name == "idle-unload":
             idle = _seconds(at, value)
+        elif name == "lora":
+            try:
+                lora = loras(value)
+            except ValueError as e:
+                raise ValueError(f"{where}.{e}") from None
         elif name == "sd-args":
             if not isinstance(value, str):
                 raise ValueError(f"{at}: expected a string")
@@ -128,13 +136,15 @@ def _model(where: str, entry, here: Path) -> MediaModel:
             raise ValueError(f"{at}: this server chooses sd-server's address")
     if "model" not in flags and "diffusion-model" not in flags:
         raise ValueError(f'{where}: "model" names the model file')
+    if lora and "lora-model-dir" not in flags:
+        raise ValueError(f'{where}.lora: "lora-model-dir" names the folder of these files')
     args: list[str] = []
     for name, value in flags.items():
         if name == "model" and "diffusion-model" not in flags and COMPANIONS & flags.keys():
             name = "diffusion-model"
         args += _flag_words(f"{where}.{name}", name, value)
     main = str(flags.get("model") or flags["diffusion-model"])
-    return MediaModel(alias or Path(main).name, args + extra, gpu, idle, files, makes)
+    return MediaModel(alias or Path(main).name, args + extra, gpu, idle, files, lora, makes)
 
 
 def media_config(section, here: Path) -> MediaConfig | None:
@@ -191,4 +201,9 @@ def missing_files(config: MediaConfig) -> list[str]:
     for model in config.models:
         out += [f"media model '{model.name}': no such file or folder: {path} (the \"{flag}\" key)"
                 for flag, path in model.files if not os.path.exists(path)]
+        folder = dict(model.files).get("lora-model-dir")
+        if model.lora and os.path.isdir(folder):
+            there = [p for p in Path(folder).rglob("*") if p.is_file()]
+            out += [f"media model '{model.name}': no LoRA {x['path']} in {folder} (the \"lora\" key)" for x in model.lora
+                    if not any(x["path"].replace("\\", "/") in (p.relative_to(folder).as_posix(), p.name, p.stem) for p in there)]
     return out

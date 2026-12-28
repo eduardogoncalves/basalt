@@ -111,6 +111,15 @@ class Images(MediaBase):
                                           {"path": "a/x.gguf", "multiplier": 0.5, "is_high_noise": False}])
         self.assertEqual(self.seen("cuda"), ["0"])
 
+    def test_a_models_own_loras_are_for_the_requests_that_name_none(self):
+        self.media["pics"].lora = [{"path": "style", "multiplier": 0.8, "is_high_noise": False}]
+        for said in ({}, {"lora": ["a/x.gguf"]}, {"lora": []}, {"lora": None}, {"extra_body": {"lora": []}}):
+            body = {"model": "pics", "prompt": "a cat", **said}
+            self.assertEqual(self.ask("POST", "/v1/images/generations", body)[0], 200)
+        own = [("h3/style.safetensors", 0.8)]
+        self.assertEqual([[(x["path"], x["multiplier"]) for x in n.get("lora", [])] for n in self.seen("img_gen")],
+                         [own, [("a/x.gguf", 1.0)], [], own, []])
+
     def test_links_name_the_address_the_client_used(self):
         body = {"model": "pics", "prompt": "a cat", "response_format": "url"}
         url = self.ask("POST", "/v1/images/generations", body)[1]["data"][0]["url"]
@@ -401,7 +410,7 @@ class Turns(MediaBase):
         self.assertEqual(state["live"]["queued"], 2)
         run = {m["model"]: m for m in state["live"]["models"]}["clips"]
         self.assertEqual((run["state"], run["elapsed_s"] >= 0), ("generating", True))
-        self.wait_until(lambda: self.state()["live"]["media"]["stage"])      # the page's map is the generation's
+        self.wait_until(lambda: self.state()["live"]["media"].get("stage"))      # the page's map is the generation's
         self.assertEqual({k: self.state()["live"]["media"][k] for k in ("model", "kind")}, {"model": "clips", "kind": "video"})
         self.assertEqual(sorted(r["state"] for r in self.requests()), ["generating", "queued", "queued"])
         for video in (behind, running):
@@ -534,12 +543,25 @@ class Config(unittest.TestCase):
         self.assertEqual(len(missing_files(out)), 5)            # sd-server and the four files
         self.assertIsNone(media_config(None, self.HERE))
 
+    def test_a_models_own_loras_are_looked_for_when_the_server_starts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "sub").mkdir()
+            (Path(folder) / "sub" / "turbo.safetensors").touch()
+            out = self.read({"model": "m", "lora-model-dir": folder, "steps": 4,
+                             "lora": ["turbo", "turbo.safetensors", {"path": "sub\\turbo.safetensors", "multiplier": 0.5}, "gone"]})
+            self.assertEqual(out.models[0].args[-2:], ["--steps", "4"])
+            self.assertNotIn("--lora", out.models[0].args)
+            self.assertEqual([x["multiplier"] for x in out.models[0].lora], [1.0, 1.0, 0.5, 1.0])
+            self.assertEqual([x for x in missing_files(out) if "LoRA" in x],
+                             [f"media model 'm': no LoRA gone in {folder} (the \"lora\" key)"])
+
     def test_wrong_settings_are_named(self):
         ok = {"model": "m"}
         for models, section, said in (
                 ([], {}, "media.models"), ([{}], {}, 'media.models[0]: "model"'), ([ok, ok], {}, "names two models"),
                 ([{**ok, "gpu": "0,1"}], {}, "media.models[0].gpu"), ([{**ok, "vae": 3}], {}, "media.models[0].vae"),
-                ([{**ok, "makes": "gif"}], {}, "media.models[0].makes"), ([{**ok, "steps": [1]}], {}, "media.models[0].steps"), ([{**ok, "listen-port": 1}], {}, "address"),
+                ([{**ok, "makes": "gif"}], {}, "media.models[0].makes"),
+                ([{**ok, "lora": ["a"]}], {}, 'media.models[0].lora: "lora-model-dir"'), ([{**ok, "lora": [{"file": "a"}]}], {}, "media.models[0].lora[0].file"), ([{**ok, "steps": [1]}], {}, "media.models[0].steps"), ([{**ok, "listen-port": 1}], {}, "address"),
                 ([{**ok, "sd-args": "--listen-ip=0.0.0.0"}], {}, "address"), ([{**ok, "sd-args": '"a'}], {}, "quote"),
                 ([ok], {"ttl": -1}, "media.ttl"), ([ok], {"steps": 3}, "media.steps"), ([ok], {"async": 1}, "media.async"),
                 ([ok], {"response-format": "file"}, "media.response-format"), ([ok], {"batch": -1}, "media.batch"), ([ok], {"base-url": "x"}, "base-url")):

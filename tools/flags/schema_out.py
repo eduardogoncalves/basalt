@@ -45,6 +45,8 @@ MEDIA = {
                        "makes": {"enum": ["image", "video"], "description": "What it makes; known after its first load when left out."},
                        "gpu": {"type": "integer", "minimum": 0, "description": "The card it runs on (0)."},
                        "idle-unload": {**SECONDS, "description": "Seconds without a generation before it is unloaded; 0 never."},
+                       "lora": {"type": "array", "items": {"type": ["string", "object"]},
+                                "description": "LoRAs of lora-model-dir for the requests that name none: file names, or {path, multiplier}."},
                        "sd-args": {"type": "string", "description": "More flags of sd-server, as on a command line."}}}}}}
 
 

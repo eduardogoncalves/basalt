@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 IMAGE_SIDE_MAX = 4096                   # sd-server's
 SECONDS_MAX = 600
@@ -41,7 +41,7 @@ class Generation:
     kind: str                                       # "image" or "video"
     prompt: str
     native: dict
-    lora: list[dict] = field(default_factory=list)
+    lora: list[dict] | None = None                  # None: the request does not say
     seconds: float | None = None
     size: str | None = None
 

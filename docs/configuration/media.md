@@ -39,6 +39,7 @@ part in a generation, so its expert cache and memory settings do not apply to th
 | `makes` | `image` or `video`: what `/v1/models` lists and which requests it takes before its first start; left out: both until then |
 | `gpu` | The card, one number (`0`) |
 | `idle-unload` | Seconds without a generation before `sd-server` ends; left out or `0`: when the card is needed |
+| `lora` | The [LoRAs](#loras) of a request that names none, as a request writes them; needs `lora-model-dir` |
 | `sd-args` | More `sd-server` flags, written as on a command line |
 | any other key | The `sd-server` flag of that name: `"vae": "vae.safetensors"` is `--vae vae.safetensors`, `true` a switch, `false` leaves it out |
 
@@ -101,6 +102,18 @@ their own licence, which is not Basalt's: read it before any commercial use.
 { "model": "h3-video", "prompt": "a red fox runs through fresh snow", "steps": 4,
   "lora": [{ "path": "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors", "multiplier": 1.0 }] }
 ```
+
+An entry's own `lora` is for the requests that name none, so a turbo LoRA can be a model of its own, with the steps and the
+shifts it was made for:
+
+```json
+{ "alias": "h3-video-turbo", "makes": "video", "lora-model-dir": "h3/loras",
+  "lora": [{ "path": "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors", "multiplier": 1.0 }],
+  "steps": 4, "sampling-method": "euler", "flow-shift": 6, "audio-flow-shift": 3 }
+```
+
+The other keys are those of `h3-video`. A request's `lora` replaces the entry's, and `[]` is none. Two entries are two models:
+going from one to the other loads the weights again.
 
 `path` is the file's path in the folder, its name, or its name without the extension; an entry can also be the name alone.
 A name the folder does not have gets a 400 with the names it has. `<lora:name:1>` in a prompt is refused with a 400:
