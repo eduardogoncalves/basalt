@@ -25,6 +25,7 @@ window.BASALT_LOCALES.hu = {
   "experts.lastRequestLookups": "az utolsó kérés lekérései",
   "experts.generation": "Generálás",
   "experts.step": "{n}. lépés, összesen {total}",
+  "experts.eta": "kb. {time} van hátra",
   "experts.stage.preparing": "előkészítés",
   "experts.stage.prompt": "a prompt olvasása",
   "experts.stage.pictures": "a képek olvasása",

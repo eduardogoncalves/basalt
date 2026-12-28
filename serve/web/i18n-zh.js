@@ -25,6 +25,7 @@ window.BASALT_LOCALES.zh = {
   "experts.lastRequestLookups": "上次请求的调用",
   "experts.generation": "生成",
   "experts.step": "第 {n} 步，共 {total} 步",
+  "experts.eta": "约剩 {time}",
   "experts.stage.preparing": "准备中",
   "experts.stage.prompt": "正在读取提示词",
   "experts.stage.pictures": "正在读取图片",

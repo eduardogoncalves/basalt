@@ -25,6 +25,7 @@ window.BASALT_LOCALES.ar = {
   "experts.lastRequestLookups": "استدعاءات الخبراء في آخر طلب",
   "experts.generation": "التوليد",
   "experts.step": "الخطوة {n} من {total}",
+  "experts.eta": "يتبقى نحو {time}",
   "experts.stage.preparing": "جارٍ التحضير",
   "experts.stage.prompt": "جارٍ قراءة الموجّه",
   "experts.stage.pictures": "جارٍ قراءة الصور",

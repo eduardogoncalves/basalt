@@ -15,6 +15,7 @@ from unittest import mock
 
 from serve.media import jobs as media_jobs
 from serve.media.config import MediaModel, media_config, missing_files, split_args
+from serve.media.eta import Eta, Pace, clock_time
 from serve.media.fields import generation, sampler, scheduler, sigmas
 from serve.media.jobs import MediaService
 from serve.media.mp4 import ConvertError, Mp4, source_format
@@ -424,6 +425,10 @@ class Turns(MediaBase):
         self.wait_until(lambda: self.ask("GET", path)[1].get("stage") == "vae_decode")
         got = self.ask("GET", path)[1]
         self.assertEqual((got["progress"], "step" in got), (90, False))
+        self.media["clips"].running.eta.pace.after = 1.0        # as an earlier video would have left it
+        self.assertGreater(self.ask("GET", path)[1]["eta_s"], 1000)
+        self.wait_until(lambda: " vae_decode, about " in self.ask("GET", f"/api/monitor?id={self.requests()[0]['id']}")[1]["output"])
+        self.media["clips"].pace.after = 0.0
         self.assertEqual(self.state()["live"]["media"]["stage"], "vae_decode")
         self.wait_until(lambda: self.ask("GET", f"/api/monitor?id={self.requests()[0]['id']}")[1]["output"].endswith("% vae_decode"))
         (self.folder / "release").touch()
@@ -517,6 +522,68 @@ class IdleUnload(MediaBase):
         self.assertEqual(self.ask("POST", "/v1/images/generations", {"model": "pics", "prompt": "a"})[0], 200)
         self.wait_until(lambda: not self.media["pics"].loaded())
         self.assertEqual(self.ask("POST", "/v1/images/generations", {"model": "pics", "prompt": "a"})[0], 200)
+
+
+class TimeLeft(unittest.TestCase):
+    def setUp(self):
+        self.now, self.pace = 100.0, Pace()
+
+    def eta(self, shape=(1344, 768, 124), passes=1):
+        return Eta(self.pace, shape, passes, clock=lambda: self.now)
+
+    def run_steps(self, eta, first, others, steps=8, at_pass=1):
+        eta.sampling(0, steps, at_pass)
+        for n in range(1, steps + 1):
+            self.now += first if n == 1 else others
+            eta.sampling(n, steps, at_pass)
+            yield n
+
+    def test_the_steps_say_it_and_then_the_last_generation(self):
+        eta = self.eta()
+        self.assertIsNone(eta.left())
+        steps = self.run_steps(eta, 90, 80)
+        next(steps)
+        self.assertEqual(eta.left(), 8 * 90)            # seven steps, and one for what follows them
+        self.now += 30
+        self.assertEqual(eta.left(), 8 * 90 - 30)
+        self.now -= 30
+        next(steps)
+        self.assertEqual(eta.left(), 7 * 80)            # the first step, which loads the weights, no longer counts
+        list(steps)
+        eta.after()
+        self.now += 20
+        self.assertEqual(eta.left(), 60)
+        self.now += 100
+        self.assertIsNone(eta.left())                   # longer than known: nothing instead of a wrong number
+        eta.ended()
+
+        again = self.eta()
+        again.sampling(0, 8)
+        self.assertEqual(again.left(), 8 * 80 + 120)
+        half = self.eta((1344, 768, 62))
+        half.sampling(0, 8)
+        self.assertIsNone(half.left())                  # a step of another size is not known, what follows goes by the pixels
+        next(self.run_steps(half, 40, 40))
+        self.assertEqual(half.left(), 7 * 40 + 60)
+
+    def test_a_late_step_waits_for_its_end(self):
+        eta = self.eta()
+        steps = self.run_steps(eta, 10, 10, steps=2)
+        next(steps)
+        self.now += 500
+        self.assertEqual(eta.left(), 10)
+
+    def test_every_image_samples(self):
+        eta = self.eta((1024, 1024, 1), passes=2)
+        first = self.run_steps(eta, 5, 5, steps=6)
+        next(first)
+        self.assertEqual(eta.left(), 5 * 5 + 6 * 5 + 5)
+        list(first)
+        next(self.run_steps(eta, 5, 5, steps=6, at_pass=2))
+        self.assertEqual(eta.left(), 5 * 5 + 5)
+
+    def test_as_a_clock(self):
+        self.assertEqual([clock_time(s) for s in (5, 90, 600, 3725)], ["0:05", "1:30", "10:00", "1:02:05"])
 
 
 class Config(unittest.TestCase):

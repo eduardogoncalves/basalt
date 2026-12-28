@@ -25,6 +25,7 @@ window.BASALT_LOCALES.ru = {
   "experts.lastRequestLookups": "обращения в последнем запросе",
   "experts.generation": "Генерация",
   "experts.step": "шаг {n} из {total}",
+  "experts.eta": "осталось около {time}",
   "experts.stage.preparing": "подготовка",
   "experts.stage.prompt": "чтение промпта",
   "experts.stage.pictures": "чтение изображений",

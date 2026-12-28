@@ -25,6 +25,7 @@ window.BASALT_LOCALES.es = {
   "experts.lastRequestLookups": "consultas de la última petición",
   "experts.generation": "Generación",
   "experts.step": "paso {n} de {total}",
+  "experts.eta": "quedan unos {time}",
   "experts.stage.preparing": "preparando",
   "experts.stage.prompt": "leyendo el prompt",
   "experts.stage.pictures": "leyendo las imágenes",

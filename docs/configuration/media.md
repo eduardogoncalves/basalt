@@ -152,8 +152,12 @@ curl http://127.0.0.1:8080/v1/images/generations -H "Content-Type: application/j
   forgets it. A job is remembered for ten minutes after its end. Clients made for OpenAI's API wait for the images
   themselves: with `async` in the block they have to send `"async": false`.
 
+The time left follows the pace of the steps, so it is there from the end of the first one, or from the start for a size the
+model has made before. What comes after the steps is taken from the model's last generation; for its first one it counts as one
+more step.
+
 While a generation runs, the console's expert map shows it instead: the cells light up as it gets done, with its stage or its
-sampling step above them. Image and video models have no experts.
+sampling step and the time left above them. Image and video models have no experts.
 
 ### Videos
 
@@ -166,7 +170,8 @@ curl http://127.0.0.1:8080/v1/videos/video_ID/content -o video.mp4
 - `POST /v1/videos` answers at once with a job. `seconds` (at most 600), or `frames`, is the length; `fps` the rate;
   `input_reference` the first frame.
 - `GET /v1/videos/{id}` has its `status` (`queued`, `in_progress`, `completed`, `failed`), `progress` and `error`, and while it runs
-  its `stage`, with `step` of `steps` while that is `sampling`; an image's job has the same.
+  its `stage`, with `step` of `steps` while that is `sampling`, and `eta_s`, about how many seconds are left; an image's job has
+  the same.
   `GET /v1/videos/{id}/content` is the file, and a 409 until it is done. `GET /v1/videos` lists the videos.
 - `DELETE /v1/videos/{id}` cancels a video, or deletes it with its file.
 - The file is in `dir` and survives a restart, until `ttl`. `/v1/media/{file}` serves it, and the images asked for as links,

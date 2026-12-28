@@ -391,13 +391,14 @@ function drawExperts(eng, r, peers) {
 // an image or a video under way: its model has no experts, so the cells are the generation. As many are lit as it is done, from
 // the top row down, and the pass sweeps them like a dense model's
 const GEN_STAGES = { queued: 'preparing', waiting: 'preparing', preparing: 'preparing', conditioning: 'prompt', vae_encode: 'pictures', vae_decode: 'decoding', audio_decode: 'decoding', upscaling: 'upscaling', encoding: 'writing', converting: 'writing' };
+const clockTime = s => (s >= 3600 ? [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60] : [Math.floor(s / 60), s % 60]).map((n, i) => i ? String(n).padStart(2, "0") : n).join(":");
 function drawGeneration(job) {
   const done = clamp((num(job.progress) ? job.progress : 0) / 100, 0, 1), lit = Math.round(done * MAP_CELLS);
   $(".exp").classList.remove("spill");
   html($("#exp-h"), esc(BTI18N.t('experts.generation')));
   html($("#exp-v"), `${Math.round(done * 100)}<small>%</small>`);
-  html($("#exp-leg"), num(job.steps) ? `<span>${esc(BTI18N.t('experts.step', { n: job.step, total: job.steps }))}</span>`
-    : GEN_STAGES[job.stage] ? `<span>${esc(BTI18N.t(`experts.stage.${GEN_STAGES[job.stage]}`))}</span>` : "");
+  const at = num(job.steps) ? BTI18N.t('experts.step', { n: job.step, total: job.steps }) : GEN_STAGES[job.stage] ? BTI18N.t(`experts.stage.${GEN_STAGES[job.stage]}`) : "";
+  html($("#exp-leg"), (at ? `<span>${esc(at)}</span>` : "") + (num(job.eta_s) ? `<span>${esc(BTI18N.t('experts.eta', { time: clockTime(job.eta_s) }))}</span>` : ""));
   title($("#exp-leg"), "");
   html($("#exp-key"), `<span>${esc(job.model)}</span>`);
   paintMap(Array.from({ length: MAP_CELLS }, (_, i) => i < lit ? "gen" : "t0"), Array.from({ length: MAP_CELLS }, (_, i) => i < lit ? ".6" : ".16"));

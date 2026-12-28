@@ -25,6 +25,7 @@ window.BASALT_LOCALES.tr = {
   "experts.lastRequestLookups": "son isteğin aramaları",
   "experts.generation": "Üretim",
   "experts.step": "adım {n} / {total}",
+  "experts.eta": "yaklaşık {time} kaldı",
   "experts.stage.preparing": "hazırlanıyor",
   "experts.stage.prompt": "istem okunuyor",
   "experts.stage.pictures": "görseller okunuyor",

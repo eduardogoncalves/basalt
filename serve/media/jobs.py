@@ -13,6 +13,7 @@ import time
 
 from serve.engine.errors import EngineDied, EngineStuck, GpuBusy, QueueFull, ServerPaused
 from serve.media.config import MediaModel
+from serve.media.eta import Eta, Pace, clock_time
 from serve.media.fields import Generation
 from serve.media.monitor import MediaMonitor
 from serve.media.mp4 import ConvertError, Mp4, source_format
@@ -54,6 +55,7 @@ class Job:
         self.status, self.progress = QUEUED, 0
         self.stage: str | None = None                   # sd-server's name for what it does now, or "converting"
         self.step = self.steps = None                   # the sampling's, once it began
+        self.eta: Eta | None = None                     # the time it still takes, while it runs
         self.created, self.finished = int(time.time()), None
         self.error: JobRefused | None = None
         self.images: list[dict] = []                    # {"b64_json": ...}, or {"file": name} with `links`
@@ -65,7 +67,7 @@ class Job:
         self.done = threading.Event()
 
     def end(self, error: JobRefused | None = None) -> None:
-        self.error, self.finished, self.stage = error, int(time.time()), None
+        self.error, self.finished, self.stage, self.eta = error, int(time.time()), None, None
         self.status = FAILED if error else COMPLETED
         if not error:
             self.progress = 100
@@ -74,7 +76,8 @@ class Job:
     def where(self) -> dict:
         """What the generation is at, while it runs."""
         steps = {"step": self.step, "steps": self.steps} if self.stage == SAMPLING and self.steps else {}
-        return {"stage": self.stage, **steps} if self.stage else {}
+        left = self.eta.left() if self.eta else None
+        return {"stage": self.stage, **steps, **({"eta_s": left} if left else {})} if self.stage else {}
 
     def error_body(self) -> dict | None:
         return {"code": self.error.code, "message": str(self.error)} if self.error else None
@@ -128,6 +131,7 @@ class MediaService:
         self.status_lock = threading.Lock()
         self.history: collections.deque[dict] = collections.deque(maxlen=REQUESTS_SHOWN)
         self.monitor = MediaMonitor(self)
+        self.pace = Pace()
         self.running: Job | None = None                 # the job whose generation runs
         self.turn: Turn | None = None                   # the worker's, kept from one generation to the next
 
@@ -369,8 +373,8 @@ class MediaService:
         if asked:
             body["lora"] = [{**entry, "path": self._lora_path(entry["path"], facts.get("loras") or [])}
                             for entry in asked]
+        defaults = (facts.get("defaults_by_mode") or {}).get(mode) or {}
         if ask.kind == "video":
-            defaults = (facts.get("defaults_by_mode") or {}).get(mode) or {}
             fps = body.get("fps") or defaults.get("fps")
             if ask.seconds and fps:
                 body["video_frames"] = max(1, round(ask.seconds * fps))
@@ -385,6 +389,8 @@ class MediaService:
             job.convert = body["output_format"] == "mp4" and "mp4" not in offered
             if job.convert:
                 body["output_format"] = source
+        shape = [int(body.get(k) or defaults.get(k) or 0) for k in ("width", "height", "video_frames")]
+        job.eta = Eta(self.pace, (shape[0], shape[1], shape[2] or 1), int(body.get("batch_count") or 1))
         return body
 
     @staticmethod
@@ -429,12 +435,14 @@ class MediaService:
             raise JobRefused(500, str(error.get("code") or "generation_failed"),
                              str(error.get("message") or f"sd-server ended the job as {state['status']}"))
         self._collect(job, path, state.get("result") or {})
+        job.eta.ended()
 
     def _show(self, job: Job) -> None:
         if job.record is not None:
             at = job.where()
             step = f" {at['step']}/{at['steps']}" if "step" in at else ""
-            self.monitor.note(job.record, f"{job.progress}%" + (f" {at['stage']}{step}" if at else ""))
+            left = f", about {clock_time(at['eta_s'])} left" if "eta_s" in at else ""
+            self.monitor.note(job.record, f"{job.progress}%" + (f" {at['stage']}{step}{left}" if at else ""))
 
     def _note_progress(self, job: Job, progress: dict) -> None:
         job.stage = str(progress.get("stage") or "") or None
@@ -442,8 +450,10 @@ class MediaService:
             low, high = SAMPLING_SPAN
             job.step, job.steps = progress.get("completed") or 0, progress["total"]
             job.progress = max(job.progress, low + int((high - low) * (progress.get("completed") or 0) / progress["total"]))
+            job.eta.sampling(job.step, job.steps, progress.get("pass") or 1)
         elif job.stage in AFTER_SAMPLING and job.steps:         # its last step can end between two looks
             job.progress = max(job.progress, SAMPLING_SPAN[1])
+            job.eta.after()
         self._show(job)
 
     def _collect(self, job: Job, path: str, result: dict) -> None:

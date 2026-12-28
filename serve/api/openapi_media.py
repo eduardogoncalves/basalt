@@ -42,7 +42,8 @@ def media_schemas() -> dict:
              "progress": WHOLE, "created_at": WHOLE, "completed_at": {"type": ["integer", "null"]},
              "error": {"type": ["object", "null"]},
              "stage": {**TEXT, "description": "while it runs: preparing, conditioning, sampling, vae_decode, converting, ..."},
-             "step": {**WHOLE, "description": "while sampling: the steps done"}, "steps": WHOLE}
+             "step": {**WHOLE, "description": "while sampling: the steps done"}, "steps": WHOLE,
+             "eta_s": {**WHOLE, "description": "about how many seconds are left, once that is known"}}
     data = {"type": "array", "items": _object({"b64_json": TEXT, "url": TEXT})}
     return {
         "ImageRequest": _object(image, ("prompt",), "Sampling fields left out are the model's own defaults."),

@@ -25,6 +25,7 @@ window.BASALT_LOCALES.ko = {
   "experts.lastRequestLookups": "마지막 요청의 조회",
   "experts.generation": "생성",
   "experts.step": "{total}단계 중 {n}단계",
+  "experts.eta": "약 {time} 남음",
   "experts.stage.preparing": "준비 중",
   "experts.stage.prompt": "프롬프트 읽는 중",
   "experts.stage.pictures": "이미지 읽는 중",
