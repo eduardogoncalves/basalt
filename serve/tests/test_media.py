@@ -434,6 +434,26 @@ class Turns(MediaBase):
         (self.folder / "release").touch()
         self.assertNotIn("stage", self.finished(video))
 
+    def test_the_preview_of_a_running_generation(self):
+        video, plain = self.video(prompt="hold"), self.video(prompt="hold", extra_body={"preview": "none"})
+        path = f"/v1/videos/{video['id']}"
+        last = fake_sd_server.PNG + bytes([3])
+        self.wait_until(lambda: self.ask("GET", f"{path}/preview")[1] == last)
+        status, _, headers = self.ask("GET", f"{path}/preview")
+        self.assertEqual((status, headers["Content-Type"], headers["Cache-Control"]), (200, "image/png", "no-store"))
+        seen = self.ask("GET", path)[1]["preview"]
+        self.assertEqual((seen["n"] in range(1, 5), seen["frames"]), (True, 3))
+        shown = self.state()["live"]["media"]
+        self.assertEqual((shown["id"], shown["preview"]), (video["id"], seen))
+        self.assertEqual(self.ask("GET", f"/v1/images/{video['id']}/preview")[0], 404)       # not an image's id
+        self.assertEqual(self.ask("GET", f"/v1/videos/{plain['id']}/preview")[0], 404)       # not begun
+        self.ask("DELETE", path)
+        self.wait_until(lambda: self.ask("GET", f"/v1/videos/{plain['id']}")[1].get("stage") == "vae_decode")
+        self.assertNotIn("preview", self.ask("GET", f"/v1/videos/{plain['id']}")[1])
+        (self.folder / "release").touch()
+        self.assertNotIn("preview", self.finished(plain))
+        self.assertEqual(self.ask("GET", f"/v1/videos/{plain['id']}/preview")[0], 404)
+
     def test_the_block_decides_for_a_request_that_does_not_say(self):
         self.router.response_format, self.router.later = "url", True
         ask = {"model": "pics", "prompt": "a cat"}

@@ -33,6 +33,7 @@ window.BASALT_LOCALES.ar = {
   "experts.stage.upscaling": "جارٍ التكبير",
   "experts.stage.writing": "جارٍ كتابة الملف",
   "experts.generationTitle": "تضيء الخلايا من الصف العلوي إلى الأسفل مع تقدّم الصورة أو الفيديو. لا تحتوي نماذج الصور والفيديو على خبراء لعرضهم.",
+  "experts.previewTitle": "شكله في هذه الخطوة: معاينة صغيرة وتقريبية.",
   "experts.ramInUse": "تُستخدم RAM",
   "experts.onTheGpu": "على GPU",
   "experts.slowerDecode": "توليد أبطأ",

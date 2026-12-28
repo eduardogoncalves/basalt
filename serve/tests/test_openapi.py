@@ -24,6 +24,7 @@ COVERED = set(POST_ONLY_PATHS) | {
     "/v1/answer_now", "/apply-template",
     "/v1/images/generations", "/v1/images/edits", "/v1/images", "/v1/images/{id}",
     "/v1/videos", "/v1/videos/{id}", "/v1/videos/{id}/content", "/v1/media/{name}",
+    "/v1/images/{id}/preview", "/v1/videos/{id}/preview",
 }
 
 

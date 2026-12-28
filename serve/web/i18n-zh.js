@@ -33,6 +33,7 @@ window.BASALT_LOCALES.zh = {
   "experts.stage.upscaling": "放大中",
   "experts.stage.writing": "正在写入文件",
   "experts.generationTitle": "随着图像或视频的生成，单元格从最上面一行向下依次点亮。图像和视频模型没有可显示的专家。",
+  "experts.previewTitle": "这一步的样子：小而粗略的预览。",
   "experts.ramInUse": "内存使用中",
   "experts.onTheGpu": "在 GPU 上",
   "experts.slowerDecode": "解码较慢",

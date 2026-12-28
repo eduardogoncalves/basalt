@@ -225,7 +225,11 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100
 .ch .tk { position: absolute; right: 0; top: 0; font: var(--fs-meta)/1 var(--font-mono); color: var(--fg-3); }
 .bar4 { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--basalt-800); overflow: hidden; }
 .bar4 i { display: block; height: 100%; border-radius: 2px; background: var(--fg-2); transition: width .6s ease; }
-.map { position: relative; flex: 1; min-height: 160px; margin-top: var(--hgap); }
+.mapr { display: flex; gap: 16px; flex: 1; min-height: 160px; margin-top: var(--hgap); }
+.map { position: relative; flex: 1; min-width: 0; }
+/* a generation's preview, beside its cells: a few dozen pixels, which the browser smooths as it scales them */
+#exp-pic { flex: none; align-self: center; height: 100%; max-width: 50%; object-fit: contain; border-radius: 6px; }
+#exp-pic[hidden] { display: none; }
 .map svg { position: absolute; inset: 0; display: block; }
 .map canvas.act { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
 .map polygon { fill-opacity: .3; stroke: transparent; stroke-width: 1.2; }
@@ -568,7 +572,7 @@ a.tot { color: inherit; text-decoration: none; }
   .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 56px; }
   .col.exp { grid-column: 1 / -1; grid-row: 4; margin-top: 80px; display: flex; flex-direction: column; }
   .col.exp .hd { align-self: stretch; }
-  .map { flex: none; height: 240px; }
+  .mapr { flex: none; height: 240px; }
   .none { grid-column: 1 / -1; }
   .rq { grid-template-columns: minmax(0, 1fr); gap: 32px; height: auto; }
   .pane#p-req { overflow: auto; }
@@ -599,7 +603,7 @@ a.tot { color: inherit; text-decoration: none; }
   .col.dec, .col.pc, .col.exp { grid-row: auto; grid-column: auto; display: flex; flex-direction: column; margin-top: 0; }
   .col .hd { align-self: stretch; }
   .ch.big { flex: none; height: 110px; min-height: 0; }
-  .map { height: 220px; }
+  .mapr { height: 220px; }
   .none { grid-column: auto; grid-row: auto; min-height: 260px; }
   .v.big, .v.mid { font-size: 48px; }
   .ch.big { flex: none; height: 80px; }

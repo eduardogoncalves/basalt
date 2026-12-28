@@ -2,7 +2,7 @@
 /* The Console view: the dashboard (model, slots, live numbers). It registers with shell.js, which calls start() when the view is shown and
    stop() when it is hidden; everything that runs on its own (the log stream, the animation frames, the saver) lives between the two. */
 (globalThis.BTViews ??= {}).console = (() => {
-const { $, clamp, num, fmt, clock, gib, esc, html, text, title, tick, storeGet, storeSet, tail, stats, nice, lines, poly, area, baseLine, spark, miniChart, hoverChart, big, dur, cached, usd, heatAt, heatTop } = BTConsoleKit;
+const { film, $, clamp, num, fmt, clock, gib, esc, html, text, title, tick, storeGet, storeSet, tail, stats, nice, lines, poly, area, baseLine, spark, miniChart, hoverChart, big, dur, cached, usd, heatAt, heatTop } = BTConsoleKit;
 const { link, bar, kv, drawSlots, ctxHistory, lastList, cacheList, drawReq } = BTConsolePanes;
 const apiKey = () => BTLock.key();
 let M = null;          // the last combined state snapshot
@@ -360,7 +360,9 @@ function legend(tiers, ram, value, unit, extra) {
 }
 function drawExperts(eng, r, peers) {
   const live = M.live || {};
-  if (live.media && live.state !== "generating" && live.state !== "reading") return drawGeneration(live.media);
+  const job = live.media && live.state !== "generating" && live.state !== "reading" ? live.media : null;
+  drawPreview(job);
+  if (job) return drawGeneration(job);
   // a dense model has no experts: the column says where its weights live, and flags any that are off the GPU
   const wmap = M.experts_map && M.experts_map.kind === "weights" ? M.experts_map : null, dense = wmap || num(eng.host_weight_bytes);
   html($("#exp-h"), `${esc(dense ? BTI18N.t('experts.weights') : BTI18N.t('experts.experts'))}${!dense && r ? `<span>${esc(BTI18N.t('hero.decodeLastRequest'))}</span>` : ""}`);
@@ -392,6 +394,7 @@ function drawExperts(eng, r, peers) {
 // the top row down, and the pass sweeps them like a dense model's
 const GEN_STAGES = { queued: 'preparing', waiting: 'preparing', preparing: 'preparing', conditioning: 'prompt', vae_encode: 'pictures', vae_decode: 'decoding', audio_decode: 'decoding', upscaling: 'upscaling', encoding: 'writing', converting: 'writing' };
 const clockTime = s => (s >= 3600 ? [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60] : [Math.floor(s / 60), s % 60]).map((n, i) => i ? String(n).padStart(2, "0") : n).join(":");
+const drawPreview = film($("#exp-pic"), apiKey);
 function drawGeneration(job) {
   const done = clamp((num(job.progress) ? job.progress : 0) / 100, 0, 1), lit = Math.round(done * MAP_CELLS);
   $(".exp").classList.remove("spill");
@@ -407,6 +410,7 @@ function drawGeneration(job) {
   XA.rate = null; XA.rip = [];
   actKick();
   title($("#exp-map"), BTI18N.t('experts.generationTitle'));
+  title($("#exp-pic"), BTI18N.t('experts.previewTitle'));
 }
 // the weights of a dense model, drawn like the experts: where they sit (VRAM, RAM, SSD), by bytes. The token embedding and the
 // vision encoder kept in RAM on purpose count in the RAM tier; weights spilled to RAM or the SSD add a warning

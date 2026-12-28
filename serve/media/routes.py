@@ -1,6 +1,7 @@
 """The HTTP side of the image and video models: OpenAI's /v1/images and /v1/videos, and /v1/media for the files."""
 from __future__ import annotations
 
+import base64
 import json
 import re
 from urllib.parse import parse_qs, urlsplit
@@ -189,8 +190,10 @@ def media_handler(handler, router, serves):
             if not rest:
                 return self._media_list("image" if family == "images" else "video", query)
             job_id, _, tail = rest.partition("/")
-            if tail not in ("", "content") or tail and family == "images":
+            if tail not in ("", "preview", "content") or tail == "content" and family == "images":
                 return self._unknown_url(path)
+            if tail == "preview":
+                return self._preview(self._find("image" if family == "images" else "video", job_id))
             if family == "images":
                 found = self._find("image", job_id)
                 return self._json(200, self._image_job(found[1])) if found else self._not_found("image generation")
@@ -209,6 +212,21 @@ def media_handler(handler, router, serves):
                 message = str(job.error) if job.error else "the video's file is gone"
             self._json(409, {"error": {"type": "invalid_request_error", "param": None, "code": "video_not_ready",
                                        "message": message}})
+
+        def _preview(self, found) -> None:
+            """The picture sd-server made of a running generation at its last step."""
+            seen = found and found[1].preview
+            if not seen:
+                return self._not_found("preview: a generation has one from its first step to its end")
+            data = base64.b64decode(seen["b64_json"])
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self._cors()
+            self.end_headers()
+            self.wfile.write(data)
 
         def _media_list(self, kind: str, query: dict) -> None:
             """The jobs of every image and video model, or of `?model=`, newest first; stored videos among them."""

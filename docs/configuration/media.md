@@ -159,6 +159,13 @@ more step.
 While a generation runs, the console's expert map shows it instead: the cells light up as it gets done, with its stage or its
 sampling step and the time left above them. Image and video models have no experts.
 
+Beside the cells is a preview: how the image or video looks after the last step, a video's frames playing in a loop. All of a
+video is made at once and gets clearer with every step, so a wrong scene shows early, in time to cancel it. The preview is
+small and rough, has no sound and costs almost no time. `GET /v1/videos/{id}/preview`, or `/v1/images/{id}/preview`, is its
+PNG, a video's frames side by side; the job's `preview` says how many `frames` that is, and its `n` changes with every new
+picture. `"extra_body": {"preview": "none"}` in a request leaves it out. An `sd-server` that does not send all the frames shows
+the first one.
+
 ### Videos
 
 ```sh

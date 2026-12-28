@@ -29,6 +29,9 @@ def run(job):
     steps = 4
     for step in range(steps):
         job["progress"] = {"stage": "sampling", "completed": step, "total": steps}
+        if job["body"].get("preview") == "proj":
+            job["preview"] = {"pass": 1, "step": step + 1, "total_steps": steps, "frames": 3,
+                              "b64_json": base64.b64encode(PNG + bytes([step])).decode()}
         time.sleep(0.02)
     job["progress"] = {"stage": "vae_decode"}
     while "hold" in prompt and not (HERE / "release").exists():
@@ -95,6 +98,7 @@ def main():
             if parts[-1] == "media":
                 return self.send(200, VIDEO, "video/webm")
             self.send(200, {"id": parts[3], "status": job["status"], "progress": job.get("progress"),
+                            **({"preview": job["preview"]} if "preview" in job and job["status"] == "generating" else {}),
                             "result": job.get("result"), "error": job.get("error")})
 
         def do_POST(self):

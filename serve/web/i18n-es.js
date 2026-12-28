@@ -33,6 +33,7 @@ window.BASALT_LOCALES.es = {
   "experts.stage.upscaling": "ampliando",
   "experts.stage.writing": "escribiendo el archivo",
   "experts.generationTitle": "Las celdas se encienden desde la fila superior a medida que avanza la imagen o el vídeo. Los modelos de imagen y vídeo no tienen expertos que mostrar.",
+  "experts.previewTitle": "Cómo se ve en este paso: una vista previa pequeña y aproximada.",
   "experts.ramInUse": "RAM en uso",
   "experts.onTheGpu": "En la GPU",
   "experts.slowerDecode": "decode más lento",

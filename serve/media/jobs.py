@@ -31,6 +31,7 @@ FORMATS = {"image": ("png", "jpeg", "webp"), "video": ("webm", "webp", "avi", "a
 VIDEO_FORMATS = ("mp4", "webm")         # what browsers play, taken before whatever else there is
 SAMPLING = "sampling"                   # the stage that counts its steps
 AFTER_SAMPLING = ("vae_decode", "audio_decode", "encoding")
+PREVIEW = "proj"                        # sd-server's cheapest picture of a step: small, and no model decodes it
 SAMPLING_SPAN = (5, 90)                 # the share of a job's progress its sampling steps cover
 
 
@@ -56,6 +57,8 @@ class Job:
         self.stage: str | None = None                   # sd-server's name for what it does now, or "converting"
         self.step = self.steps = None                   # the sampling's, once it began
         self.eta: Eta | None = None                     # the time it still takes, while it runs
+        self.preview: dict | None = None                # sd-server's last picture of it, and which one that is
+        self.previews = 0
         self.created, self.finished = int(time.time()), None
         self.error: JobRefused | None = None
         self.images: list[dict] = []                    # {"b64_json": ...}, or {"file": name} with `links`
@@ -67,7 +70,7 @@ class Job:
         self.done = threading.Event()
 
     def end(self, error: JobRefused | None = None) -> None:
-        self.error, self.finished, self.stage, self.eta = error, int(time.time()), None, None
+        self.error, self.finished, self.stage, self.eta, self.preview = error, int(time.time()), None, None, None
         self.status = FAILED if error else COMPLETED
         if not error:
             self.progress = 100
@@ -77,7 +80,8 @@ class Job:
         """What the generation is at, while it runs."""
         steps = {"step": self.step, "steps": self.steps} if self.stage == SAMPLING and self.steps else {}
         left = self.eta.left() if self.eta else None
-        return {"stage": self.stage, **steps, **({"eta_s": left} if left else {})} if self.stage else {}
+        seen = {"preview": {"n": self.previews, "frames": self.preview.get("frames") or 1}} if self.preview else {}
+        return {"stage": self.stage, **steps, **({"eta_s": left} if left else {}), **seen} if self.stage else {}
 
     def error_body(self) -> dict | None:
         return {"code": self.error.code, "message": str(self.error)} if self.error else None
@@ -185,7 +189,7 @@ class MediaService:
     def generation(self) -> dict | None:
         """The generation that runs, for the console's map; None without one."""
         job = self.running
-        return job and {"model": self.model, "kind": job.ask.kind, "progress": job.progress, **job.where()}
+        return job and {"id": job.id, "model": self.model, "kind": job.ask.kind, "progress": job.progress, **job.where()}
 
     def waiting(self) -> list[dict]:
         """The console's queue rows of the jobs whose generation has not begun."""
@@ -368,7 +372,7 @@ class MediaService:
         ask, facts, mode = job.ask, self.facts or {}, MODES[job.ask.kind]
         if ask.kind not in self.modes():
             raise JobRefused(400, "invalid_request", f"{self.model} does not make {ask.kind}s")
-        body = dict(ask.native)
+        body = {"preview": PREVIEW, **ask.native}
         asked = self.lora if ask.lora is None and "lora" not in body else ask.lora
         if asked:
             body["lora"] = [{**entry, "path": self._lora_path(entry["path"], facts.get("loras") or [])}
@@ -427,6 +431,9 @@ class MediaService:
             if job.cancelled.is_set() and not asked_to_stop:
                 self.engine.request("POST", f"{path}/cancel")       # it ends at the next step; the card is busy until then
                 asked_to_stop = True
+            seen = state.get("preview")
+            if seen and seen.get("b64_json") and seen != job.preview:
+                job.preview, job.previews = seen, job.previews + 1
             self._note_progress(job, state.get("progress") or {})
             time.sleep(POLL_S)
         self._check(job)

@@ -33,6 +33,7 @@ window.BASALT_LOCALES.en = {
   "experts.stage.upscaling": "upscaling",
   "experts.stage.writing": "writing the file",
   "experts.generationTitle": "The cells light up from the top row down as the image or video gets done. Image and video models have no experts to show.",
+  "experts.previewTitle": "How it looks at this step: a small, rough preview.",
   "experts.ramInUse": "RAM in use",
   "experts.onTheGpu": "On the GPU",
   "experts.slowerDecode": "slower decode",

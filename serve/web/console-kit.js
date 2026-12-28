@@ -106,5 +106,32 @@ function heatAt(t) {
   return `rgb(${a[1].map((c, k) => Math.round(c + (b[1][k] - c) * f)).join(",")})`;
 }
 const heatTop = (best, v) => Math.max(400, Math.ceil((Math.max(best || 0, v || 0) * 1.1) / 100) * 100);
-return { $, clamp, num, fmt, p2, clock, gib, esc, html, text, title, kt, lim, tick, API, storeGet, storeSet, tail, stats, busyStats, nice, lines, poly, area, baseLine, spark, miniChart, hoverChart, big, dur, cached, usd, heatAt, heatTop };
+/* ---- a generation's preview: sd-server's small picture of the last step, a video's frames side by side in it, played in a loop on a
+   canvas. The function it gives takes the running job, or null, at every draw, and fetches only a picture it has not shown. ---- */
+const FILM_MS = 125;
+function film(el, getKey) {
+  let shown = "", strip = null, frames = 1, at = 0, timer = 0;
+  function paint() {
+    const w = strip.width / frames, h = strip.height;
+    if (el.width !== w || el.height !== h) { el.width = w; el.height = h; }
+    el.getContext("2d").drawImage(strip, at * w, 0, w, h, 0, 0, w, h);
+  }
+  return job => {
+    const seen = job && job.preview, want = seen ? `${job.id} ${seen.n}` : "";
+    if (want === shown) return;
+    shown = want;
+    if (!seen) { clearInterval(timer); timer = 0; strip = null; at = 0; el.hidden = true; return; }
+    const key = getKey();
+    fetch(`${window.BT_API_ORIGIN || ""}v1/${job.kind}s/${job.id}/preview`, { cache: "no-store", headers: key ? { Authorization: `Bearer ${key}` } : {} })
+      .then(r => r.ok ? r.blob() : null).then(b => b && createImageBitmap(b)).then(img => {
+        if (!img || shown !== want) return;      // a newer one, or the generation's end, came first
+        strip = img; frames = seen.frames; at %= frames;
+        paint(); el.hidden = false;
+        if (!timer && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          timer = setInterval(() => { if (frames > 1 && el.offsetParent) { at = (at + 1) % frames; paint(); } }, FILM_MS);
+        }
+      }).catch(() => { /* the next step brings another */ });
+  };
+}
+return { film, $, clamp, num, fmt, p2, clock, gib, esc, html, text, title, kt, lim, tick, API, storeGet, storeSet, tail, stats, busyStats, nice, lines, poly, area, baseLine, spark, miniChart, hoverChart, big, dur, cached, usd, heatAt, heatTop };
 })();

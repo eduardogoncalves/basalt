@@ -33,6 +33,7 @@ window.BASALT_LOCALES.ru = {
   "experts.stage.upscaling": "увеличение",
   "experts.stage.writing": "запись файла",
   "experts.generationTitle": "Ячейки загораются от верхнего ряда вниз по мере готовности изображения или видео. У моделей изображений и видео нет экспертов.",
+  "experts.previewTitle": "Как это выглядит на этом шаге: маленький грубый предпросмотр.",
   "experts.ramInUse": "ОЗУ используется",
   "experts.onTheGpu": "На GPU",
   "experts.slowerDecode": "медленный декод",

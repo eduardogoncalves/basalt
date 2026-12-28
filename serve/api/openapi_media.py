@@ -43,7 +43,10 @@ def media_schemas() -> dict:
              "error": {"type": ["object", "null"]},
              "stage": {**TEXT, "description": "while it runs: preparing, conditioning, sampling, vae_decode, converting, ..."},
              "step": {**WHOLE, "description": "while sampling: the steps done"}, "steps": WHOLE,
-             "eta_s": {**WHOLE, "description": "about how many seconds are left, once that is known"}}
+             "eta_s": {**WHOLE, "description": "about how many seconds are left, once that is known"},
+             "preview": _object({"n": {**WHOLE, "description": "counts the pictures: a new one has another number"},
+                                 "frames": {**WHOLE, "description": "a video's frames in the picture, side by side"}},
+                                text="there while the generation has a picture at its /preview")}
     data = {"type": "array", "items": _object({"b64_json": TEXT, "url": TEXT})}
     return {
         "ImageRequest": _object(image, ("prompt",), "Sampling fields left out are the model's own defaults."),
@@ -84,6 +87,8 @@ def media_paths() -> dict:
     missing = {"404": _err("no such id, or one whose time is over")}
     file = {"200": {"description": "the file; one `Range` is answered with 206",
                     "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}}
+    picture = {"200": {"description": "a small PNG of the last step; a video's frames are side by side in it",
+                       "content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}}, **missing}
     job = {"202": {"description": "the job, under `async`", "content": {"application/json": {"schema": _ref("ImageJob")}}}}
     return {
         "/v1/images/generations": {"post": op("createImage", "images from a text", "ImageResponse", "ImageRequest", other=job)},
@@ -92,11 +97,15 @@ def media_paths() -> dict:
         "/v1/images": {"get": op("listImages", "the image jobs still remembered, newest first", params=(one,))},
         "/v1/images/{id}": {"get": op("getImage", "one image job", "ImageJob", params=(named("id"),), other=missing),
                             "delete": op("deleteImage", "forget a job, or cancel it", params=(named("id"),), other=missing)},
+        "/v1/images/{id}/preview": {"get": op("getImagePreview", "how a running image looks by now", params=(named("id"),),
+                                              other=picture)},
         "/v1/videos": {"get": op("listVideos", "the videos, running and stored, newest first", params=(one,)),
                        "post": op("createVideo", "start a video from a text, or a text and a first frame", "Video",
                                   "VideoRequest", form=True)},
         "/v1/videos/{id}": {"get": op("getVideo", "a video's state", "Video", params=(named("id"),), other=missing),
                             "delete": op("deleteVideo", "delete a video, or cancel it", params=(named("id"),), other=missing)},
+        "/v1/videos/{id}/preview": {"get": op("getVideoPreview", "how a running video looks by now", params=(named("id"),),
+                                              other=picture)},
         "/v1/videos/{id}/content": {"get": op("getVideoContent", "the finished file", params=(named("id"),), other={
             **file, **missing, "409": _err("not finished, or failed")})},
         "/v1/media/{name}": {"get": op("getMedia", "a stored image or video by its file name", params=(named("name"),),

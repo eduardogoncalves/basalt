@@ -33,6 +33,7 @@ window.BASALT_LOCALES.tr = {
   "experts.stage.upscaling": "büyütülüyor",
   "experts.stage.writing": "dosya yazılıyor",
   "experts.generationTitle": "Görsel veya video ilerledikçe hücreler üst satırdan aşağıya doğru yanar. Görsel ve video modellerinin gösterilecek uzmanı yoktur.",
+  "experts.previewTitle": "Bu adımdaki görünümü: küçük, kaba bir önizleme.",
   "experts.ramInUse": "RAM kullanımda",
   "experts.onTheGpu": "GPU'da",
   "experts.slowerDecode": "daha yavaş decode",

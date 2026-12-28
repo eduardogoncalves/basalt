@@ -33,6 +33,7 @@ window.BASALT_LOCALES.ko = {
   "experts.stage.upscaling": "업스케일 중",
   "experts.stage.writing": "파일 쓰는 중",
   "experts.generationTitle": "이미지나 동영상이 진행됨에 따라 맨 윗줄부터 아래로 셀이 켜집니다. 이미지 및 동영상 모델에는 표시할 전문가가 없습니다.",
+  "experts.previewTitle": "이 단계에서의 모습: 작고 대략적인 미리보기입니다.",
   "experts.ramInUse": "RAM 사용 중",
   "experts.onTheGpu": "GPU 상주",
   "experts.slowerDecode": "디코드 속도 저하",

@@ -33,6 +33,7 @@ window.BASALT_LOCALES.hu = {
   "experts.stage.upscaling": "felskálázás",
   "experts.stage.writing": "a fájl írása",
   "experts.generationTitle": "A cellák a felső sortól lefelé gyulladnak ki, ahogy a kép vagy a videó készül. A kép- és videómodelleknek nincsenek megjeleníthető szakértőik.",
+  "experts.previewTitle": "Így néz ki ennél a lépésnél: kicsi, durva előnézet.",
   "experts.ramInUse": "RAM használatban",
   "experts.onTheGpu": "A GPU-n",
   "experts.slowerDecode": "lassabb decode",
